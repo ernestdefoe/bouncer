@@ -53,7 +53,7 @@ Run Flarum's scheduler from cron so the network list stays fresh. A snapshot shi
 Free and open source (MIT).
 
 - Source: https://github.com/ernestdefoe/bouncer
-- Try it: https://ernestdefoe.dev runs Bouncer. Point `curl` at it.
+- Try it: https://showcase.ernestdefoe.online runs Bouncer. Point `curl` at it.
 - Support: https://ernestdefoe.online/t/bouncer
 
 ☕ If you like the things I have built, consider [buying me a coffee](https://buymeacoffee.com/ernestdefoe).
