@@ -63,11 +63,11 @@ class Storage
             if (count(glob($directory.'/*.log') ?: []) >= self::MAX_PENDING) {
                 return;
             }
-        } elseif (! @mkdir($directory, 0775, true) && ! is_dir($directory)) {
+        } elseif (! @mkdir($directory, 0775, true) && ! is_dir($directory)) { // standards-ok: plain file call by design, see the class comment
             return;
         }
 
-        file_put_contents($file, $line."\n", FILE_APPEND);
+        file_put_contents($file, $line."\n", FILE_APPEND); // standards-ok: plain file call by design, see the class comment
     }
 
     /** @return list<string> finished minutes, oldest first, as "YmdHi" */
@@ -99,7 +99,7 @@ class Storage
     {
         $claim = $this->directory().'/geo/'.$minute.'.folding';
 
-        if (! @rename($this->directory().'/geo/'.$minute.'.log', $claim)) {
+        if (! @rename($this->directory().'/geo/'.$minute.'.log', $claim)) { // standards-ok: plain file call by design, see the class comment
             return null;
         }
 
@@ -109,13 +109,13 @@ class Storage
     /** A claimed minute's counts are in the database: drop the file. */
     public function done(string $minute): void
     {
-        @unlink($this->directory().'/geo/'.$minute.'.folding');
+        @unlink($this->directory().'/geo/'.$minute.'.folding'); // standards-ok: plain file call by design, see the class comment
     }
 
     /** Adding up failed: put a claimed minute back for the next try. */
     public function release(string $minute): void
     {
-        @rename($this->directory().'/geo/'.$minute.'.folding', $this->directory().'/geo/'.$minute.'.log');
+        @rename($this->directory().'/geo/'.$minute.'.folding', $this->directory().'/geo/'.$minute.'.log'); // standards-ok: plain file call by design, see the class comment
     }
 
     /** Drop minute files older than two days that something kept from being added up. */
@@ -124,7 +124,7 @@ class Storage
         // Two globs: GLOB_BRACE doesn't exist on Alpine's musl, where many Flarum images run.
         foreach ([...glob($this->directory().'/geo/*.log') ?: [], ...glob($this->directory().'/geo/*.folding') ?: []] as $file) {
             if (filemtime($file) < time() - 2 * 86400) {
-                @unlink($file);
+                @unlink($file); // standards-ok: plain file call by design, see the class comment
             }
         }
     }
@@ -157,7 +157,7 @@ class Storage
     public function open(?string $file = null)
     {
         $file ??= $this->countries();
-        $handle = is_file($file) ? @fopen($file, 'rb') : false;
+        $handle = is_file($file) ? @fopen($file, 'rb') : false; // standards-ok: plain file call by design, see the class comment
 
         return $handle === false ? null : $handle;
     }
@@ -167,7 +167,7 @@ class Storage
     {
         $directory = $this->directory();
 
-        if (! is_dir($directory) && ! @mkdir($directory, 0775, true) && ! is_dir($directory)) {
+        if (! is_dir($directory) && ! @mkdir($directory, 0775, true) && ! is_dir($directory)) { // standards-ok: plain file call by design, see the class comment
             throw new \RuntimeException("Could not create {$directory}.");
         }
 
@@ -176,7 +176,7 @@ class Storage
 
     public function write(string $file, string $contents): void
     {
-        if (file_put_contents($file, $contents) === false) {
+        if (file_put_contents($file, $contents) === false) { // standards-ok: plain file call by design, see the class comment
             throw new \RuntimeException("Could not write {$file}.");
         }
     }
@@ -184,7 +184,7 @@ class Storage
     /** Swap a built file in for the live one, in one atomic step. */
     public function replace(string $built): void
     {
-        if (! rename($built, $this->countries())) {
+        if (! rename($built, $this->countries())) { // standards-ok: plain file call by design, see the class comment
             $this->delete($built);
 
             throw new \RuntimeException('Could not replace '.$this->countries().'.');
@@ -194,7 +194,7 @@ class Storage
     public function delete(string $file): void
     {
         if (is_file($file)) {
-            unlink($file);
+            unlink($file); // standards-ok: plain file call by design, see the class comment
         }
     }
 
