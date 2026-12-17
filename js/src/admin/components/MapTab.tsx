@@ -208,7 +208,7 @@ export default class MapTab extends Component {
   headline(lens: Lens, ranked: Ranked) {
     const top = ranked[0];
 
-    if (!top) return t('map.empty');
+    if (!top) return t(this.rows.length ? 'map.empty_lens' : 'map.empty', { lens: t('map.lenses.' + lens.key) });
 
     const total = (k: keyof Row) => this.rows.reduce((a, r) => a + (r[k] as number), 0);
     const all = total('all');

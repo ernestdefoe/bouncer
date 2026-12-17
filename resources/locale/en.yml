@@ -205,6 +205,7 @@ ernestdefoe-bouncer:
         probes: "{count} scanner probes, the most from {name}"
         impostors: "{count} requests pretended to be something else; the most from {name}"
       empty: No traffic counted yet
+      empty_lens: "Nothing for {lens} in this period; try another lens"
       empty_ranking: Nothing to rank yet.
       map_label: World map coloured by the chosen lens
       views:

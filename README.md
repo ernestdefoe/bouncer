@@ -160,6 +160,11 @@ off under **Rules → World map**.
   can't act on, and guests behind one shared address browse the API
   together.
 
+- **Scanner probes the web server answers itself** never reach Flarum, so
+  the map can't count them. With Flarum's usual nginx config, that's paths
+  ending in `.php` (`/wp-login.php`) and dotfiles (`/.env`). Probes for
+  `/wp-admin/`, `/phpmyadmin/`, `/cgi-bin/` and the like do reach Flarum and
+  are counted.
 - **The map behind Cloudflare** takes the visitor's country from Cloudflare's
   `CF-IPCountry`, but only when the request really came through Cloudflare.
   Behind your own proxy, it looks up the address Bouncer resolves, so set
