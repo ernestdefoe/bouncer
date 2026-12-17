@@ -91,8 +91,8 @@ class Networks
 
         // By path (see file()); is_file() first, as include warns on a missing file.
         foreach ([$this->file(), self::BUNDLED] as $file) {
-            if (is_file($file)) {
-                $data = include $file;
+            if (is_file($file)) { // standards-ok: included by path so OPcache serves the lists from memory
+                $data = include $file; // standards-ok: as above
 
                 if (is_array($data) && isset($data['datacentre'], $data['cloudflare'])) {
                     return $this->data = $data;

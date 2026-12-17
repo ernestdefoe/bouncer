@@ -25,11 +25,12 @@ use Flarum\Extension\ExtensionManager;
 use Flarum\Http\UrlGenerator;
 use Flarum\Queue\RoutingQueue;
 use GuzzleHttp\Client;
-use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Promise\Utils;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Queue\Queue;
 use Illuminate\Queue\SyncQueue;
 use Laminas\Diactoros\Response\JsonResponse;
+use Psr\Http\Message\ResponseInterface;
 use Tobyz\JsonApiServer\Context as BaseContext;
 
 /**
@@ -45,8 +46,8 @@ use Tobyz\JsonApiServer\Context as BaseContext;
  *  - GET  /robots-check the forum's own robots.txt and ai.txt fetched from
  *                       outside, as a crawler would (the only address ever
  *                       fetched is the forum's own configured URL);
- *  - GET  /map          the map's totals for filter[days]=1, 7 or 30, folding any
- *                       finished minutes first;
+ *  - GET  /map          the map's totals for filter[days]=1, 7 or 30, as the
+ *                       scheduler last added them up;
  *  - GET  /map/country  one country's dossier (filter[code]=DE, filter[days]=7);
  *  - GET  /map/world    the country outlines, cached by the browser;
  *  - POST /map/download fetch DB-IP's country file soon; GET: how that went.
@@ -221,26 +222,28 @@ class BouncerResource extends AbstractResource
     protected function robotsCheck(): array
     {
         $base = $this->url->to('forum')->base();
+        $options = [
+            'timeout' => 5,
+            'connect_timeout' => 3,
+            'allow_redirects' => false,
+            'http_errors' => false,
+            'headers' => ['User-Agent' => 'ernestdefoe-bouncer robots check'],
+        ];
+        // Both at once, so the admin waits for one fetch, never two in a row.
+        $results = Utils::settle([
+            'robots' => $this->http->getAsync($base.'/robots.txt', $options),
+            'ai' => $this->http->getAsync($base.'/ai.txt', $options),
+        ])->wait();
         $out = [];
 
-        foreach (['robots' => '/robots.txt', 'ai' => '/ai.txt'] as $key => $path) {
-            try {
-                $response = $this->http->get($base.$path, [
-                    'timeout' => 8,
-                    'connect_timeout' => 4,
-                    'allow_redirects' => false,
-                    'http_errors' => false,
-                    'headers' => ['User-Agent' => 'ernestdefoe-bouncer robots check'],
-                ]);
-                $out[$key] = [
-                    'status' => $response->getStatusCode(),
-                    'bouncer' => $response->getHeaderLine('X-Bouncer') !== '',
-                    'body' => substr((string) $response->getBody(), 0, 20000),
-                ];
-            } catch (GuzzleException $e) {
-                // Shown to the admin, who asked for this check.
-                $out[$key] = ['status' => 0, 'bouncer' => false, 'body' => '', 'error' => $e->getMessage()];
-            }
+        foreach ($results as $key => $result) {
+            $response = $result['value'] ?? null;
+            // A failure is shown to the admin, who asked for this check.
+            $out[$key] = $response instanceof ResponseInterface ? [
+                'status' => $response->getStatusCode(),
+                'bouncer' => $response->getHeaderLine('X-Bouncer') !== '',
+                'body' => substr((string) $response->getBody(), 0, 20000),
+            ] : ['status' => 0, 'bouncer' => false, 'body' => '', 'error' => $result['reason'] instanceof \Throwable ? $result['reason']->getMessage() : '?'];
         }
 
         return $out;

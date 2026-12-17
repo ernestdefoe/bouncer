@@ -51,12 +51,11 @@ class Ledger
     /**
      * Add up waiting minutes, oldest first.
      *
-     * @param int|null $limit at most this many (the admin page's own fold stays short)
      * @return int the minutes folded
      */
-    public function fold(?int $limit = null): int
+    public function fold(): int
     {
-        $minutes = array_slice($this->storage->minutes(), 0, $limit);
+        $minutes = $this->storage->minutes();
 
         if ($minutes === [] || ! $this->cache->add(self::LOCK, 1, 120)) {
             return 0;
@@ -148,6 +147,7 @@ class Ledger
         $previous = [];
         $rows = $this->db->table('bouncer_map_days')
             ->where('day', '>=', $before->toDateString())
+            // Raw only for sum() and the in-period flag; the date is bound.
             ->selectRaw('country, class, day >= ? as in_span, sum(hits) as hits', [$from->toDateString()])
             ->groupBy('country', 'class', 'in_span')
             ->get();
@@ -162,6 +162,7 @@ class Ledger
         $start = $today->subDays(13);
 
         foreach ($this->db->table('bouncer_map_days')->where('day', '>=', $start->toDateString())
+            // Raw only for sum(); no input reaches it.
             ->selectRaw('country, day, sum(hits) as hits')->groupBy('country', 'day')->get() as $row) {
             $trend[$row->country][(int) $start->diffInDays(CarbonImmutable::parse($row->day, 'UTC'))] = (int) $row->hits;
         }
@@ -195,6 +196,7 @@ class Ledger
 
         $bots = $this->db->table('bouncer_map_bots')
             ->where('country', $country)->where('day', '>=', $from)
+            // Raw only for sum(); no input reaches it.
             ->selectRaw('bot, sum(hits) as hits')->groupBy('bot')->orderByDesc('hits')->limit(6)->get()
             ->map(fn ($row) => ['name' => $row->bot, 'hits' => (int) $row->hits, 'ai' => Recorder::isAi($row->bot)])
             ->all();
@@ -210,6 +212,7 @@ class Ledger
         $trend = array_fill(0, 14, 0);
 
         foreach ($this->db->table('bouncer_map_days')->where('country', $country)->where('day', '>=', $start->toDateString())
+            // Raw only for sum(); no input reaches it.
             ->selectRaw('day, sum(hits) as hits')->groupBy('day')->get() as $row) {
             $trend[(int) $start->diffInDays(CarbonImmutable::parse($row->day, 'UTC'))] = (int) $row->hits;
         }
