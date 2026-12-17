@@ -24,6 +24,9 @@ use Psr\Http\Message\ServerRequestInterface;
  */
 class ClientIp
 {
+    /** Whether the last resolve() took the address from Cloudflare (so its CF-* headers are Cloudflare's own). */
+    public bool $viaCloudflare = false;
+
     public function __construct(
         protected Settings $settings,
         protected Networks $networks,
@@ -59,8 +62,12 @@ class ClientIp
             }
         }
 
+        $this->viaCloudflare = false;
+
         if ($this->networks->cloudflare()->contains($ip)) {
-            $ip = self::valid($request->getHeaderLine('CF-Connecting-IP')) ?? $ip;
+            $visitor = self::valid($request->getHeaderLine('CF-Connecting-IP'));
+            $this->viaCloudflare = $visitor !== null;
+            $ip = $visitor ?? $ip;
         }
 
         return $ip;

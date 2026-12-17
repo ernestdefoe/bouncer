@@ -10,10 +10,14 @@
 
 use ErnestDefoe\Bouncer\Api;
 use ErnestDefoe\Bouncer\BouncerServiceProvider;
+use ErnestDefoe\Bouncer\Console\MapCommand;
 use ErnestDefoe\Bouncer\Console\NetworksCommand;
 use ErnestDefoe\Bouncer\Console\PruneCommand;
+use ErnestDefoe\Bouncer\Geo\CountryUpdater;
+use ErnestDefoe\Bouncer\Geo\Ledger;
 use ErnestDefoe\Bouncer\Http\ApiGuard;
 use ErnestDefoe\Bouncer\Http\Guard;
+use ErnestDefoe\Bouncer\Http\ProbeCounter;
 use ErnestDefoe\Bouncer\Http\RobotsFiles;
 use ErnestDefoe\Bouncer\Http\VerifyController;
 use ErnestDefoe\Bouncer\Job\RefreshNetworks;
@@ -49,6 +53,7 @@ return [
 
     (new Extend\Middleware('forum'))
         ->insertAfter(SetLocale::class, RobotsFiles::class)
+        ->insertAfter(RobotsFiles::class, ProbeCounter::class)
         ->add(Guard::class),
     (new Extend\Middleware('api'))->add(ApiGuard::class),
 
@@ -68,6 +73,7 @@ return [
     (new Extend\Console())
         ->command(NetworksCommand::class)
         ->command(PruneCommand::class)
+        ->command(MapCommand::class)
         ->schedule(NetworksCommand::class, function (Event $event): void {
             $event->weeklyOn(2, '4:17');
         })
@@ -79,6 +85,13 @@ return [
         }, ['--requested'])
         ->schedule(PruneCommand::class, function (Event $event): void {
             $event->dailyAt('4:47');
+        })
+        // Folds the map's counts, and fetches the country file when it is
+        // due or asked for; a minute with nothing to do starts no process.
+        ->schedule(MapCommand::class, function (Event $event): void {
+            $event->everyMinute()->withoutOverlapping(30)->when(fn () => resolve(Ledger::class)->pending()
+                || resolve(Cache::class)->has(MapCommand::REQUESTED)
+                || resolve(CountryUpdater::class)->due());
         }),
 
     (new Extend\Settings())
@@ -96,6 +109,8 @@ return [
         ->default($prefix.'difficulty', 16)
         ->default($prefix.'pass_days', 7)
         ->default($prefix.'log_days', 14)
+        ->default($prefix.'country_stats', true)
+        ->default($prefix.'map_days', 90)
         ->default($prefix.'robots', true)
         ->default($prefix.'ai_txt', false)
         ->default($prefix.'bots', '{}')

@@ -7,12 +7,14 @@
 namespace ErnestDefoe\Bouncer\Http;
 
 use ErnestDefoe\Bouncer\ClientIp;
+use ErnestDefoe\Bouncer\Geo\Recorder;
 use ErnestDefoe\Bouncer\Inspector;
 use ErnestDefoe\Bouncer\Log;
 use ErnestDefoe\Bouncer\Settings;
 use ErnestDefoe\Bouncer\Verdict;
 use Flarum\Http\CookieFactory;
 use Flarum\Http\RequestUtil;
+use Illuminate\Contracts\Session\Session;
 use Laminas\Diactoros\Response\JsonResponse;
 use Laminas\Diactoros\Response\TextResponse;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -32,6 +34,9 @@ class Guard implements MiddlewareInterface
 {
     public const COOKIE = 'bouncer';
 
+    /** Set on a member's session once the map has counted it. */
+    public const COUNTED = 'bouncer_counted';
+
     /** Whether this instance guards the API (JSON answers) or the forum (pages). */
     protected bool $api = false;
 
@@ -42,6 +47,7 @@ class Guard implements MiddlewareInterface
         protected Log $log,
         protected CookieFactory $cookies,
         protected ?Challenge $challenge,
+        protected Recorder $recorder,
     ) {
     }
 
@@ -53,10 +59,16 @@ class Guard implements MiddlewareInterface
 
         $path = self::path($request);
 
+        $member = ! RequestUtil::getActor($request)->isGuest();
+
         // Members, and API keys (one with no user still authenticates as a
         // guest), are never checked.
-        if (! RequestUtil::getActor($request)->isGuest() || $request->getAttribute('apiKey') !== null
+        if ($member || $request->getAttribute('apiKey') !== null
             || ($this->api && ! $this->settings->guardApi()) || $this->exempt($path)) {
+            if ($member && ! $this->api && $request->getAttribute('apiKey') === null) {
+                $this->countMember($request);
+            }
+
             return $handler->handle($request);
         }
 
@@ -64,6 +76,12 @@ class Guard implements MiddlewareInterface
         $pass = $request->getCookieParams()[$this->cookies->getName(self::COOKIE)] ?? null;
         $verdict = $this->inspector->inspect($request, $ip, is_string($pass) ? $pass : null, $this->api);
         $monitor = $this->settings->monitorOnly();
+
+        $class = Recorder::classify($verdict, $this->api);
+
+        if ($class !== null) {
+            $this->recorder->record($ip, $class, in_array($class, ['S', 'A', 'B', 'Y'], true) ? $verdict->bot : null, $this->edgeCountry($request));
+        }
 
         if ($verdict->log || $verdict->action !== Verdict::PASS) {
             $this->log->record($ip, $request->getHeaderLine('User-Agent'), $path, $verdict->logAction($monitor), $verdict->reason, $verdict->bot);
@@ -86,6 +104,25 @@ class Guard implements MiddlewareInterface
                     ? "This forum doesn't allow this crawler. See /robots.txt.\n"
                     : "Access denied.\n"),
         };
+    }
+
+    /** A member counts once per session on the map: later requests read one session value and nothing else. */
+    protected function countMember(Request $request): void
+    {
+        $session = $request->getAttribute('session');
+
+        if (! $session instanceof Session || $session->has(self::COUNTED)) {
+            return;
+        }
+
+        $session->put(self::COUNTED, true);
+        $this->recorder->record($this->clientIp->resolve($request), 'M', null, $this->edgeCountry($request));
+    }
+
+    /** Cloudflare's country for the visitor, trusted only when the address came from Cloudflare. */
+    protected function edgeCountry(Request $request): ?string
+    {
+        return $this->clientIp->viaCloudflare ? strtoupper($request->getHeaderLine('CF-IPCountry')) : null;
     }
 
     /** The path below the forum's base URL, "/api/..." included. */

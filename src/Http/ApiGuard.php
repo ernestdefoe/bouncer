@@ -7,6 +7,7 @@
 namespace ErnestDefoe\Bouncer\Http;
 
 use ErnestDefoe\Bouncer\ClientIp;
+use ErnestDefoe\Bouncer\Geo\Recorder;
 use ErnestDefoe\Bouncer\Inspector;
 use ErnestDefoe\Bouncer\Log;
 use ErnestDefoe\Bouncer\Settings;
@@ -21,8 +22,8 @@ class ApiGuard extends Guard
 {
     protected bool $api = true;
 
-    public function __construct(Settings $settings, Inspector $inspector, ClientIp $clientIp, Log $log, CookieFactory $cookies)
+    public function __construct(Settings $settings, Inspector $inspector, ClientIp $clientIp, Log $log, CookieFactory $cookies, Recorder $recorder)
     {
-        parent::__construct($settings, $inspector, $clientIp, $log, $cookies, null);
+        parent::__construct($settings, $inspector, $clientIp, $log, $cookies, null, $recorder);
     }
 }

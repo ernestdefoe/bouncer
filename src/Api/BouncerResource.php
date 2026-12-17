@@ -8,6 +8,9 @@ namespace ErnestDefoe\Bouncer\Api;
 
 use ErnestDefoe\Bouncer\Agents;
 use ErnestDefoe\Bouncer\ClientIp;
+use ErnestDefoe\Bouncer\Console\MapCommand;
+use ErnestDefoe\Bouncer\Geo\Countries;
+use ErnestDefoe\Bouncer\Geo\Ledger;
 use ErnestDefoe\Bouncer\Job\RefreshNetworks;
 use ErnestDefoe\Bouncer\Log;
 use ErnestDefoe\Bouncer\Network\Networks;
@@ -40,7 +43,12 @@ use Tobyz\JsonApiServer\Context as BaseContext;
  *  - GET  /networks     how that rebuild went;
  *  - GET  /robots-check the forum's own robots.txt and ai.txt fetched from
  *                       outside, as a crawler would (the only address ever
- *                       fetched is the forum's own configured URL).
+ *                       fetched is the forum's own configured URL);
+ *  - GET  /map          the map's totals for filter[days]=1, 7 or 30, folding any
+ *                       finished minutes first;
+ *  - GET  /map/country  one country's dossier (filter[code]=DE, filter[days]=7);
+ *  - GET  /map/world    the country outlines, cached by the browser;
+ *  - POST /map/download fetch DB-IP's country file soon; GET: how that went.
  *
  * @extends AbstractResource<object>
  */
@@ -58,6 +66,8 @@ class BouncerResource extends AbstractResource
         protected Queue $queue,
         protected UrlGenerator $url,
         protected Client $http,
+        protected Ledger $ledger,
+        protected Countries $countries,
     ) {
     }
 
@@ -84,6 +94,26 @@ class BouncerResource extends AbstractResource
                 ->action(fn () => $this->cache->get(RefreshNetworks::STATE) ?? ['state' => 'idle']),
             Endpoint::make('robotsCheck')->route('GET', '/robots-check')->admin()
                 ->action(fn () => $this->robotsCheck()),
+            Endpoint::make('map')->route('GET', '/map')->admin()
+                ->action(fn (Context $context) => $this->map($context)),
+            Endpoint::make('mapCountry')->route('GET', '/map/country')->admin()
+                ->action(fn (Context $context) => $this->ledger->country(
+                    preg_match('/^([A-Z]{2}|--)$/', (string) ($context->request->getQueryParams()['filter']['code'] ?? ''), $m) ? $m[1] : '--',
+                    self::days($context)
+                )),
+            Endpoint::make('mapWorld')->route('GET', '/map/world')->admin()
+                ->action(fn () => (array) json_decode((string) file_get_contents(__DIR__.'/../../resources/map/world.json'), true))
+                ->response(fn (Context $context, array $world) => new JsonResponse($world, 200, ['Cache-Control' => 'private, max-age=604800'])),
+            Endpoint::make('mapDownload')->route('POST', '/map/download')->admin()
+                ->action(function () {
+                    $this->cache->put(MapCommand::REQUESTED, 1, 3600);
+                    $this->cache->put(MapCommand::STATE, ['state' => 'waiting', 'at' => time()], 3600);
+
+                    return ['state' => 'waiting'];
+                })
+                ->response(fn (Context $context, array $state) => new JsonResponse($state, 202)),
+            Endpoint::make('mapDownloadState')->route('GET', '/map/download')->admin()
+                ->action(fn () => $this->cache->get(MapCommand::STATE) ?? ['state' => 'idle']),
         ];
     }
 
@@ -161,6 +191,41 @@ class BouncerResource extends AbstractResource
         }
 
         return $state;
+    }
+
+    /** @return array<string, mixed> */
+    protected function map(Context $context): array
+    {
+        $backlog = $this->ledger->backlog();
+        $this->ledger->fold();
+
+        return $this->ledger->overview(self::days($context)) + [
+            'stalled' => $backlog > 5,
+            'source' => $this->countries->available() ? $this->settings->get('map_source') : null,
+            'enabled' => $this->settings->countryStats(),
+            'monitor' => $this->settings->monitorOnly(),
+            'server' => $this->serverCountry(),
+            'download' => $this->cache->get(MapCommand::STATE) ?? ['state' => 'idle'],
+        ];
+    }
+
+    /** Where the forum's own host name points, for the "your server" pin; looked up once a day. */
+    protected function serverCountry(): ?string
+    {
+        return $this->cache->remember('ernestdefoe-bouncer.map-server', 86400, function () {
+            $host = (string) parse_url($this->url->to('forum')->base(), PHP_URL_HOST);
+            $ip = $host !== '' ? gethostbyname($host) : '';
+
+            return $ip !== $host && $ip !== '' ? $this->countries->find($ip) : null;
+        });
+    }
+
+    protected static function days(Context $context): int
+    {
+        // JSON:API allows no query parameters of our own, so these ride in filter[].
+        $days = (int) ($context->request->getQueryParams()['filter']['days'] ?? 7);
+
+        return in_array($days, [1, 7, 30], true) ? $days : 7;
     }
 
     /** @return array<string, array<string, mixed>> */

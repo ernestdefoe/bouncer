@@ -72,12 +72,28 @@ third-party captcha, and members get no extra JavaScript or database work.
   that are never checked (feeds, sitemaps and robots.txt by default), extra
   AS numbers to count as data centres, or ones to leave out.
 
+- **A world map.** Where requests come from, through six lenses: turned
+  away, bot share, AI crawlers, real visitors, scanner probes, and
+  impostors (fake search engines, and data-centre addresses sent to the
+  challenge). Each lens comes with a ranking. Click a country for its
+  dossier: who came, its busiest crawlers, the hour of day, and the last 14
+  days. Today, 7 or 30 days, compared with the period before, with zoom to
+  Europe or Asia.
+  - **Nothing personal is kept.** Requests are counted by country and kind,
+    and no address is ever stored for the map.
+  - **Small counts are hidden:** a country with one or two members reads
+    "fewer than 3".
+  - **Retention:** daily totals are kept for 90 days (adjustable).
+
 ![The admin overview: the week by action, the busiest bots, and the address Bouncer sees](screenshots/admin-overview.png)
+
+![The world map: countries coloured by requests turned away, with a ranking beside the map](screenshots/admin-map.png)
 
 ## What it never touches
 
-- **Signed-in members**, at all. No JavaScript is added to the forum for
-  anyone.
+- **Signed-in members**: they are never checked. The map counts a member
+  once per session, which costs one session value and no query. No
+  JavaScript is added to the forum for anyone.
 - **API clients with a token** (apps, bots, a GitHub release announcer) and
   Flarum's own internal API calls.
 - **The server itself.** Requests from loopback (a Docker health check
@@ -86,7 +102,9 @@ third-party captcha, and members get no extra JavaScript or database work.
   callbacks go straight through.
 - **Ordinary visitors' database work.** A guest who isn't suspicious costs
   one counter increment (in APCu if PHP has it, otherwise Flarum's cache)
-  and no database queries.
+  and no database queries. Counting the request for the map adds a country
+  lookup in a local file and one ~12-byte line appended to a file: about
+  11 µs on Linux, measured with `tools/bench-map.php`.
 
 ## Install
 
@@ -105,6 +123,13 @@ extension, so it works from the first request. You can refresh by hand with
 `php flarum bouncer:networks`, or with **Refresh now** on the Overview tab,
 which runs in the background (on Flarum's queue worker if you run one, or
 else from the scheduler within a minute) and reports back when it's done.
+
+The map's country database (DB-IP's free IP to Country Lite, about 4.5 MB)
+is downloaded by the same scheduler within a few minutes of installing, then
+once a month. It is never fetched while a page loads. You can also run
+`php flarum bouncer:map --download`, or use **Download now** on the Map tab.
+Every minute, the scheduler folds the map's counts into totals. Turn the map
+off under **Rules → World map**.
 
 ### Good to know
 
@@ -135,12 +160,27 @@ else from the scheduler within a minute) and reports back when it's done.
   can't act on, and guests behind one shared address browse the API
   together.
 
+- **The map behind Cloudflare** takes the visitor's country from Cloudflare's
+  `CF-IPCountry`, but only when the request really came through Cloudflare.
+  Behind your own proxy, it looks up the address Bouncer resolves, so set
+  the header on the Overview tab first.
+
+## Credits
+
+- IP geolocation by [DB-IP](https://db-ip.com), licensed
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is
+  downloaded to your server and never shipped with the extension.
+- Map outlines: [Natural Earth](https://www.naturalearthdata.com) 1:110m
+  (public domain), via [world-atlas](https://github.com/topojson/world-atlas)
+  (ISC), projected once with `tools/build-world-map.mjs`.
+
 ## Screenshots
 
 | | |
 |---|---|
 | ![Crawlers](screenshots/admin-crawlers.png) | ![Rules](screenshots/admin-rules.png) |
 | ![Log](screenshots/admin-log.png) | ![Challenge on a phone](screenshots/challenge-phone.png) |
+| ![The map in dark mode](screenshots/admin-map-dark.png) | ![A country's dossier on a phone](screenshots/admin-map-phone.png) |
 
 ## Support
 

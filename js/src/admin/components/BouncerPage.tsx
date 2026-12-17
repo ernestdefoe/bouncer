@@ -8,8 +8,9 @@ import extractText from 'flarum/common/utils/extractText';
 import type Mithril from 'mithril';
 import { ACTIONS, P, t } from '../common';
 import LogTab from './LogTab';
+import MapTab from './MapTab';
 
-type Tab = 'overview' | 'crawlers' | 'rules' | 'lists' | 'log';
+type Tab = 'overview' | 'crawlers' | 'rules' | 'lists' | 'log' | 'map';
 
 interface Bot {
   key: string;
@@ -64,7 +65,7 @@ export default class BouncerPage extends ExtensionPage<ExtensionPageAttrs> {
   }
 
   content() {
-    const tabs: Tab[] = ['overview', 'crawlers', 'rules', 'lists', 'log'];
+    const tabs: Tab[] = ['overview', 'crawlers', 'rules', 'lists', 'log', 'map'];
 
     return (
       <div className="ExtensionPage-settings BouncerPage">
@@ -82,7 +83,7 @@ export default class BouncerPage extends ExtensionPage<ExtensionPageAttrs> {
               </button>
             ))}
           </nav>
-          {this.tab === 'log' ? <LogTab /> : this.settingsTab()}
+          {this.tab === 'log' ? <LogTab /> : this.tab === 'map' ? <MapTab /> : this.settingsTab()}
         </div>
       </div>
     );
@@ -416,6 +417,14 @@ export default class BouncerPage extends ExtensionPage<ExtensionPageAttrs> {
       this.buildSettingComponent({ setting: P + 'burst_block', type: 'number', min: 0, label: t('rules.burst_block_label') }),
       this.buildSettingComponent({ setting: P + 'api', type: 'switch', label: t('rules.api_label'), help: t('rules.api_help') }),
       this.buildSettingComponent({ setting: P + 'log_days', type: 'number', min: 1, max: 365, label: t('rules.log_days_label') }),
+      <h3>{t('rules.map_heading')}</h3>,
+      this.buildSettingComponent({
+        setting: P + 'country_stats',
+        type: 'switch',
+        label: t('rules.country_stats_label'),
+        help: t('rules.country_stats_help'),
+      }),
+      this.buildSettingComponent({ setting: P + 'map_days', type: 'number', min: 30, max: 365, label: t('rules.map_days_label') }),
     ];
   }
 

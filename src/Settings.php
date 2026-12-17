@@ -105,6 +105,18 @@ class Settings
         return max(1, min(365, (int) $this->get('log_days')));
     }
 
+    /** Whether requests are counted per country for the map. */
+    public function countryStats(): bool
+    {
+        return (bool) $this->get('country_stats');
+    }
+
+    /** Days the map's daily totals are kept. */
+    public function mapDays(): int
+    {
+        return max(30, min(365, (int) $this->get('map_days')));
+    }
+
     public function robots(): bool
     {
         return (bool) $this->get('robots');
