@@ -132,7 +132,7 @@ ernestdefoe-bouncer:
 
     log:
       filter_all: Everything
-      search_placeholder: Search address, user agent or bot
+      search_placeholder: Start of an address, bot or user agent
       empty: Nothing here.
       clear_button: Clear log
       clear_confirm: Delete every log entry?

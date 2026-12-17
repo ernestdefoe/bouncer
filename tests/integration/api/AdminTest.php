@@ -49,9 +49,12 @@ class AdminTest extends BouncerTestCase
 
         // Case doesn't matter, and _ and % are literal, on every database.
         $this->get('/', ['User-Agent' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) HeadlessChrome/120'], '198.51.100.51');
-        $this->assertSame(1, $this->log(['q' => '10_15'])['total']);
-        $this->assertSame(0, $this->log(['q' => '10%15'])['total']);
+        $this->assertSame(1, $this->log(['q' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15'])['total']);
+        $this->assertSame(0, $this->log(['q' => 'mozilla/5.0 (macintosh; intel mac os x 10%15'])['total']);
         $this->assertSame(1, $this->log(['q' => 'gptbot'])['total']);
+        $this->assertSame(1, $this->log(['q' => 'gpt'])['total']);
+        // The start, not any part: "bot" is inside "GPTBot" but starts nothing here.
+        $this->assertSame(0, $this->log(['q' => 'ptbot'])['total']);
 
         $junk = $this->log(['action' => "x' OR 1=1 --", 'q' => '%_%']);
         $this->assertSame(0, $junk['total']);
