@@ -179,6 +179,25 @@ class MapTest extends BouncerTestCase
     }
 
     #[Test]
+    public function no_route_of_the_forum_or_api_looks_like_a_probe()
+    {
+        $container = $this->app()->getContainer();
+        $paths = [];
+
+        foreach (['flarum.forum.routes' => '', 'flarum.api.routes' => '/api'] as $collection => $prefix) {
+            foreach ($container->make($collection)->getRoutes() as $route) {
+                $paths[] = $prefix.$route['path'];
+            }
+        }
+
+        $this->assertGreaterThan(30, count($paths));
+
+        foreach ($paths as $path) {
+            $this->assertFalse(Recorder::probe($path), $path);
+        }
+    }
+
+    #[Test]
     public function classes_are_one_letter_and_distinct_without_case()
     {
         $this->assertSame(count(Ledger::CLASSES), count(array_unique(array_map('strtolower', Ledger::CLASSES))));

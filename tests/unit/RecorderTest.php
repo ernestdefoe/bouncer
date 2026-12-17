@@ -40,12 +40,15 @@ class RecorderTest extends TestCase
     #[Test]
     public function probes_match_whole_path_segments_only()
     {
-        $this->assertTrue(Recorder::probe('/wp-login.php'));
-        $this->assertTrue(Recorder::probe('/blog/wp-admin/setup-config.php'));
-        $this->assertTrue(Recorder::probe('/.env'));
-        $this->assertTrue(Recorder::probe('/.GIT/config'));
-        $this->assertFalse(Recorder::probe('/d/12-wp-login-php-keeps-looping'));
-        $this->assertFalse(Recorder::probe('/t/environment'));
-        $this->assertFalse(Recorder::probe('/'));
+        foreach (['/wp-login.php', '/blog/wp-admin/setup-config.php', '/xmlrpc.php', '/.env', '/.GIT/config', '/api/.env',
+            '/wp-admin/', '/phpmyadmin/index.php', '/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php', '/cgi-bin/luci', '/owa/auth/logon.aspx'] as $path) {
+            $this->assertTrue(Recorder::probe($path), $path);
+        }
+
+        // Forum content named like a probe: only the first segment is matched by name.
+        foreach (['/', '/d/12-wp-login-php-keeps-looping', '/t/vendor', '/t/phpmyadmin', '/u/owa', '/u/pma', '/d/5-cgi-bin',
+            '/t/environment', '/api/users/vendor', '/settings', '/admin', '/assets/forum.js'] as $path) {
+            $this->assertFalse(Recorder::probe($path), $path);
+        }
     }
 }

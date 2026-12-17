@@ -38,12 +38,16 @@ class Recorder
      */
     public const MAX_PENDING = 720;
 
-    /** Paths only other software has, matched as whole path segments. */
+    /**
+     * First path segments only other software has. Any segment starting with
+     * a dot (/.env, /.git/config) or ending in .php (/wp-login.php) is a
+     * probe too: Flarum has no such routes, and its slugs and usernames
+     * can't contain dots. Only the first segment is matched by name, so a
+     * tag, user or discussion called "vendor" or "owa" never counts.
+     */
     public const PROBES = [
-        'wp-login.php', 'wp-admin', 'wp-content', 'wp-includes', 'xmlrpc.php', 'wp-config.php',
-        '.env', '.git', '.svn', '.aws', '.ds_store', 'phpmyadmin', 'pma', 'adminer.php',
-        'phpinfo.php', 'info.php', 'cgi-bin', 'vendor', 'boaform', 'actuator', 'server-status',
-        'config.php', 'setup.php', 'shell.php', 'eval-stdin.php', 'owa', 'autodiscover',
+        'wp-admin', 'wp-content', 'wp-includes', 'phpmyadmin', 'pma', 'cgi-bin',
+        'vendor', 'boaform', 'actuator', 'server-status', 'owa', 'autodiscover',
     ];
 
     public function __construct(
@@ -120,8 +124,18 @@ class Recorder
 
     public static function probe(string $path): bool
     {
-        foreach (explode('/', strtolower($path)) as $segment) {
-            if ($segment !== '' && in_array($segment, self::PROBES, true)) {
+        $segments = array_values(array_filter(explode('/', strtolower($path)), fn (string $s) => $s !== ''));
+
+        if ($segments === []) {
+            return false;
+        }
+
+        if (in_array($segments[0], self::PROBES, true)) {
+            return true;
+        }
+
+        foreach ($segments as $segment) {
+            if (str_starts_with($segment, '.') || str_ends_with($segment, '.php')) {
                 return true;
             }
         }
