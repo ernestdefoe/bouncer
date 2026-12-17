@@ -197,27 +197,17 @@ class BouncerResource extends AbstractResource
     protected function map(Context $context): array
     {
         $backlog = $this->ledger->backlog();
-        $this->ledger->fold();
+        // A few minutes at most, so this request stays short; the scheduler adds up the rest.
+        $this->ledger->fold(10);
 
         return $this->ledger->overview(self::days($context)) + [
             'stalled' => $backlog > 5,
             'source' => $this->countries->available() ? $this->settings->get('map_source') : null,
             'enabled' => $this->settings->countryStats(),
             'monitor' => $this->settings->monitorOnly(),
-            'server' => $this->serverCountry(),
+            'server' => $this->cache->get(MapCommand::SERVER),
             'download' => $this->cache->get(MapCommand::STATE) ?? ['state' => 'idle'],
         ];
-    }
-
-    /** Where the forum's own host name points, for the "your server" pin; looked up once a day. */
-    protected function serverCountry(): ?string
-    {
-        return $this->cache->remember('ernestdefoe-bouncer.map-server', 86400, function () {
-            $host = (string) parse_url($this->url->to('forum')->base(), PHP_URL_HOST);
-            $ip = $host !== '' ? gethostbyname($host) : '';
-
-            return $ip !== $host && $ip !== '' ? $this->countries->find($ip) : null;
-        });
     }
 
     protected static function days(Context $context): int

@@ -14,6 +14,7 @@
  */
 
 use ErnestDefoe\Bouncer\Geo\Countries;
+use ErnestDefoe\Bouncer\Geo\Storage;
 use Flarum\Foundation\Paths;
 
 require __DIR__.'/../vendor/autoload.php';
@@ -28,7 +29,7 @@ if (! is_file($source)) {
 $base = sys_get_temp_dir().'/bouncer-bench-'.getmypid();
 mkdir($base.'/bouncer/geo', 0775, true);
 copy($source, $base.'/bouncer/countries.bin');
-$paths = new Paths(['base' => $base, 'public' => $base, 'storage' => $base]);
+$storage = new Storage(new Paths(['base' => $base, 'public' => $base, 'storage' => $base]));
 $directory = $base.'/bouncer/geo';
 
 mt_srand(1);
@@ -42,7 +43,7 @@ foreach ($families as $family => $addresses) {
 
     foreach ($addresses as $ip) {
         // One lookup object per request, as in the forum.
-        $country = (new Countries($paths))->find($ip) ?? '--';
+        $country = (new Countries($storage))->find($ip) ?? '--';
         $file = $directory.'/'.gmdate('YmdHi').'.log';
 
         if (is_file($file) && filesize($file) > 5 * 1024 * 1024) {

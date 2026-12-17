@@ -6,7 +6,6 @@
 
 namespace ErnestDefoe\Bouncer\Geo;
 
-use Flarum\Foundation\Paths;
 use Flarum\Settings\SettingsRepositoryInterface;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ClientException;
@@ -37,7 +36,7 @@ class CountryUpdater
         protected SettingsRepositoryInterface $settings,
         protected Client $http,
         protected Cache $cache,
-        protected Paths $paths,
+        protected Storage $storage,
     ) {
     }
 
@@ -51,7 +50,7 @@ class CountryUpdater
             return false;
         }
 
-        return ! is_file($this->countries->file())
+        return ! $this->countries->available()
             || ($this->settings->get(self::SOURCE) !== gmdate('Y-m') && (int) gmdate('j') >= 2);
     }
 
@@ -69,41 +68,31 @@ class CountryUpdater
             ini_set('memory_limit', '512M');
         }
 
-        $directory = dirname($this->countries->file());
-
-        if (! is_dir($directory) && ! mkdir($directory, 0775, true) && ! is_dir($directory)) {
-            throw new \RuntimeException("Could not create {$directory}.");
-        }
-
-        $gz = $directory.'/countries.csv.gz';
+        $gz = $this->storage->temporary('countries.csv.gz');
         $month = $this->download($gz);
         $rows = 0;
 
         try {
             $binary = CountryFile::build($this->rows($gz, $rows), time());
         } finally {
-            @unlink($gz);
+            $this->storage->delete($gz);
         }
 
         if ($rows < self::MIN_ROWS) {
             throw new \RuntimeException("DB-IP's file for {$month} had only {$rows} rows.");
         }
 
-        $temp = $directory.'/countries.bin.new';
-        file_put_contents($temp, $binary);
-        $check = new Countries($this->paths, $temp);
+        $built = $this->storage->temporary('countries.bin.new');
+        $this->storage->write($built, $binary);
+        $check = new Countries($this->storage, $built);
 
         if ($check->find('1.1.1.1') === null || $check->find('2001:4860:4860::8888') === null) {
-            @unlink($temp);
+            $this->storage->delete($built);
 
             throw new \RuntimeException("DB-IP's file for {$month} doesn't place well-known addresses.");
         }
 
-        if (! rename($temp, $this->countries->file())) {
-            @unlink($temp);
-
-            throw new \RuntimeException('Could not replace '.$this->countries->file().'.');
-        }
+        $this->storage->replace($built);
 
         $this->settings->set(self::SOURCE, $month);
         $this->cache->forget(self::ATTEMPT);
@@ -136,13 +125,13 @@ class CountryUpdater
 
                 return $month;
             } catch (ClientException $e) {
-                @unlink($to);
+                $this->storage->delete($to);
 
                 if ($e->getResponse()->getStatusCode() !== 404) {
                     throw new \RuntimeException('DB-IP answered '.$e->getResponse()->getStatusCode().'.', 0, $e);
                 }
             } catch (GuzzleException $e) {
-                @unlink($to);
+                $this->storage->delete($to);
 
                 throw new \RuntimeException('Could not download from DB-IP: '.$e->getMessage(), 0, $e);
             }
@@ -154,20 +143,10 @@ class CountryUpdater
     /** @return \Generator<int, list<string|null>> */
     protected function rows(string $gz, int &$count): \Generator
     {
-        $handle = gzopen($gz, 'rb');
+        foreach ($this->storage->gzipLines($gz) as $line) {
+            $count++;
 
-        if ($handle === false) {
-            throw new \RuntimeException('DB-IP\'s file is not a gzip file.');
-        }
-
-        try {
-            while (($line = gzgets($handle, 512)) !== false) {
-                $count++;
-
-                yield str_getcsv(rtrim($line, "\r\n"), ',', '"', '');
-            }
-        } finally {
-            gzclose($handle);
+            yield str_getcsv($line, ',', '"', '');
         }
     }
 

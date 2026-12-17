@@ -71,6 +71,25 @@ final class CountryFile
      */
     private static function family(array $ranges, int $length): array
     {
+        [$starts, $countries] = self::records($ranges, $length);
+        $records = '';
+
+        foreach ($starts as $i => $start) {
+            $records .= $start.chr($countries[$i]);
+        }
+
+        return [$records, self::index($starts, $length), count($starts)];
+    }
+
+    /**
+     * The ranges as records covering the whole family: gaps become unknown
+     * (0), overlaps are clipped, and neighbours with one country merge.
+     *
+     * @param list<string> $ranges
+     * @return array{0: list<string>, 1: list<int>} starts, country numbers
+     */
+    private static function records(array $ranges, int $length): array
+    {
         // By start, then end: byte order is address order.
         sort($ranges, SORT_STRING);
 
@@ -87,25 +106,24 @@ final class CountryFile
         $next = str_repeat("\0", $length);
 
         foreach ($ranges as $range) {
+            $end = substr($range, $length, $length);
+
             if ($next === null) {
                 break;
             }
-
-            $start = substr($range, 0, $length);
-            $end = substr($range, $length, $length);
-            $country = ord($range[2 * $length]);
 
             if (strcmp($end, $next) < 0) {
                 continue;
             }
 
+            $start = substr($range, 0, $length);
+
             if (strcmp($start, $next) > 0) {
                 $add($next, 0);
-            } else {
-                $start = $next;
             }
 
-            $add($start, $country);
+            // Byte comparison: max() would compare two digit-only strings as numbers.
+            $add(strcmp($start, $next) > 0 ? $start : $next, ord($range[2 * $length]));
             $next = self::increment($end);
         }
 
@@ -113,12 +131,17 @@ final class CountryFile
             $add($next, 0);
         }
 
-        $records = '';
+        return [$starts, $countries];
+    }
 
-        foreach ($starts as $i => $start) {
-            $records .= $start.chr($countries[$i]);
-        }
-
+    /**
+     * For each leading 16 bits, the record holding the first address that
+     * starts with them; then the last record's number.
+     *
+     * @param list<string> $starts
+     */
+    private static function index(array $starts, int $length): string
+    {
         $index = '';
         $count = count($starts);
         $record = 0;
@@ -134,7 +157,7 @@ final class CountryFile
             $index .= pack('N', $record);
         }
 
-        return [$records, $index.pack('N', $count - 1), $count];
+        return $index.pack('N', $count - 1);
     }
 
     /** The address after this one, or null past the last. */

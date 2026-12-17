@@ -6,8 +6,6 @@
 
 namespace ErnestDefoe\Bouncer\Geo;
 
-use Flarum\Foundation\Paths;
-
 /**
  * Which country an address is in, from the file CountryFile builds.
  *
@@ -17,8 +15,6 @@ use Flarum\Foundation\Paths;
  */
 class Countries
 {
-    public const FILE = 'countries.bin';
-
     /** @var resource|null */
     protected $handle = null;
 
@@ -30,16 +26,11 @@ class Countries
     /** @var array{0: int, 1: int, 2: int, 3: int} offsets of index 4, records 4, index 6, records 6 */
     protected array $offsets = [0, 0, 0, 0];
 
-    /** @param string|null $file another file than storage's (a freshly built one, before it replaces it) */
+    /** @param string|null $file another file than the live one (a freshly built one, before it replaces it) */
     public function __construct(
-        protected Paths $paths,
+        protected Storage $storage,
         protected ?string $file = null,
     ) {
-    }
-
-    public function file(): string
-    {
-        return $this->file ?? $this->paths->storage.'/bouncer/'.self::FILE;
     }
 
     public function available(): bool
@@ -51,8 +42,9 @@ class Countries
     public function find(string $ip): ?string
     {
         $address = @inet_pton($ip);
+        $handle = $address === false ? null : $this->open();
 
-        if ($address === false) {
+        if ($address === false || $handle === null) {
             return null;
         }
 
@@ -61,31 +53,38 @@ class Countries
             $address = substr($address, 12);
         }
 
-        $handle = $this->open();
+        $index = strlen($address) === 4 ? $this->offsets[0] : $this->offsets[2];
 
-        if ($handle === null) {
-            return null;
-        }
-
-        $four = strlen($address) === 4;
-        [$index, $records] = $four ? [$this->offsets[0], $this->offsets[1]] : [$this->offsets[2], $this->offsets[3]];
-        $size = $four ? 5 : 17;
-        $prefix = unpack('n', $address)[1];
-
-        fseek($handle, $index + $prefix * 4);
+        fseek($handle, $index + unpack('n', $address)[1] * 4);
         $bounds = unpack('Nlo/Nhi', (string) fread($handle, 8));
 
         if ($bounds === false) {
             return null;
         }
 
-        $lo = $bounds['lo'];
-        $hi = $bounds['hi'];
+        $record = $this->search($handle, $address, $bounds['lo'], $bounds['hi']);
+        $country = strlen($record) === strlen($address) + 1 ? ord($record[strlen($address)]) : 0;
 
-        if ($four) {
+        return $country === 0 ? null : ($this->codes[$country] ?? null);
+    }
+
+    /**
+     * The last record in lo..hi that starts at or below the address. IPv4
+     * reads the whole run at once (a few records); IPv6 runs can be long, so
+     * it reads one record per step.
+     *
+     * @param resource $handle
+     */
+    protected function search($handle, string $address, int $lo, int $hi): string
+    {
+        $size = strlen($address) + 1;
+        $records = $size === 5 ? $this->offsets[1] : $this->offsets[3];
+
+        if ($size === 5) {
             fseek($handle, $records + $lo * 5);
             $run = (string) fread($handle, ($hi - $lo + 1) * 5);
-            $read = fn (int $i) => substr($run, ($i - $lo) * 5, 5);
+            $first = $lo;
+            $read = fn (int $i) => substr($run, ($i - $first) * 5, 5);
         } else {
             $read = function (int $i) use ($handle, $records): string {
                 fseek($handle, $records + $i * 17);
@@ -94,7 +93,6 @@ class Countries
             };
         }
 
-        // The last record in lo..hi that starts at or below the address.
         while ($lo < $hi) {
             $mid = ($lo + $hi + 1) >> 1;
 
@@ -105,10 +103,7 @@ class Countries
             }
         }
 
-        $record = $read($lo);
-        $country = strlen($record) === $size ? ord($record[$size - 1]) : 0;
-
-        return $country === 0 ? null : ($this->codes[$country] ?? null);
+        return $read($lo);
     }
 
     /** @return resource|null */
@@ -119,10 +114,9 @@ class Countries
         }
 
         $this->opened = true;
-        $file = $this->file();
-        $handle = is_file($file) ? @fopen($file, 'rb') : false;
+        $handle = $this->storage->open($this->file);
 
-        if ($handle === false) {
+        if ($handle === null) {
             return null;
         }
 

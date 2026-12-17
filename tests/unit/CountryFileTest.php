@@ -4,6 +4,7 @@ namespace ErnestDefoe\Bouncer\Tests\unit;
 
 use ErnestDefoe\Bouncer\Geo\Countries;
 use ErnestDefoe\Bouncer\Geo\CountryFile;
+use ErnestDefoe\Bouncer\Geo\Storage;
 use Flarum\Foundation\Paths;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -43,7 +44,7 @@ class CountryFileTest extends TestCase
     {
         file_put_contents($this->dir.'/bouncer/countries.bin', $binary);
 
-        return new Countries(new Paths(['base' => $this->dir, 'public' => $this->dir, 'storage' => $this->dir]));
+        return new Countries(new Storage(new Paths(['base' => $this->dir, 'public' => $this->dir, 'storage' => $this->dir])));
     }
 
     #[Test]
@@ -75,7 +76,7 @@ class CountryFileTest extends TestCase
     public function no_file_or_a_foreign_file_answers_unknown()
     {
         $paths = new Paths(['base' => $this->dir, 'public' => $this->dir, 'storage' => $this->dir]);
-        $this->assertNull((new Countries($paths))->find('8.8.8.8'));
+        $this->assertNull((new Countries(new Storage($paths)))->find('8.8.8.8'));
 
         $this->assertNull($this->countries('not a country file')->find('8.8.8.8'));
     }

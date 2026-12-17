@@ -6,9 +6,11 @@
 
 namespace ErnestDefoe\Bouncer\Console;
 
+use ErnestDefoe\Bouncer\Geo\Countries;
 use ErnestDefoe\Bouncer\Geo\CountryUpdater;
 use ErnestDefoe\Bouncer\Geo\Ledger;
 use Flarum\Console\AbstractCommand;
+use Flarum\Http\UrlGenerator;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Symfony\Component\Console\Input\InputOption;
 
@@ -25,10 +27,15 @@ class MapCommand extends AbstractCommand
     /** The last download's outcome, for the admin page. */
     public const STATE = 'ernestdefoe-bouncer.map-download-state';
 
+    /** The forum's own country, for the map's "your server" pin. */
+    public const SERVER = 'ernestdefoe-bouncer.map-server';
+
     public function __construct(
         protected Ledger $ledger,
         protected CountryUpdater $updater,
         protected Cache $cache,
+        protected Countries $countries,
+        protected UrlGenerator $url,
     ) {
         parent::__construct();
     }
@@ -48,6 +55,8 @@ class MapCommand extends AbstractCommand
             $this->info("Folded the counts of $folded minute files.");
         }
 
+        $this->locateServer();
+
         if (! $this->cache->pull(self::REQUESTED) && ! $this->input->getOption('download') && ! $this->updater->due()) {
             return 0;
         }
@@ -64,8 +73,26 @@ class MapCommand extends AbstractCommand
         }
 
         $this->cache->put(self::STATE, ['state' => 'done', 'at' => time()] + $result, 86400);
+        $this->cache->forget(self::SERVER);
+        $this->locateServer();
         $this->info("Country file for {$result['month']}: {$result['rows']} ranges, {$result['countries']} countries.");
 
         return 0;
+    }
+
+    /**
+     * Where the forum's own host name points, looked up here (never while a
+     * page loads) and kept a day; nothing is pinned if it can't be placed.
+     */
+    protected function locateServer(): void
+    {
+        if ($this->cache->has(self::SERVER)) {
+            return;
+        }
+
+        $host = (string) parse_url($this->url->to('forum')->base(), PHP_URL_HOST);
+        $ip = $host !== '' ? gethostbyname($host) : '';
+
+        $this->cache->put(self::SERVER, $ip !== $host && $ip !== '' ? ($this->countries->find($ip) ?? '') : '', 86400);
     }
 }

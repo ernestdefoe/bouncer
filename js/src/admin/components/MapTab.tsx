@@ -52,6 +52,8 @@ interface Row {
   previous: number;
 }
 
+type Ranked = { row: Row; value: number }[];
+
 type LensKey = 'blocked' | 'share' | 'ai' | 'people' | 'probes' | 'impostors';
 
 interface Lens {
@@ -195,33 +197,8 @@ export default class MapTab extends Component {
     return (
       <div className={className}>
         {this.notices()}
-        <div className="BouncerMap-head">
-          <div>
-            <h3 className="BouncerMap-title">{this.headline(lens, ranked)}</h3>
-            <p className="BouncerMap-sub">{t('map.lenses.' + lens.key + '_sub', { days: this.days })}</p>
-          </div>
-          <div className="BouncerMap-period" role="group" aria-label={extractText(t('map.period'))}>
-            {[1, 7, 30].map((d) => (
-              <button type="button" aria-pressed={this.days === d} onclick={() => this.period(d)}>
-                {t('map.days_' + d)}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="BouncerMap-lenses" role="group" aria-label={extractText(t('map.lens'))}>
-          {LENSES.map((l) => (
-            <button
-              type="button"
-              className={'BouncerMap-lens BouncerMap-lens--' + l.key}
-              aria-pressed={this.lens === l.key}
-              onclick={() => (this.lens = l.key)}
-            >
-              <i />
-              <b>{t('map.lenses.' + l.key)}</b>
-              <span>{t('map.lenses.' + l.key + (l.key === 'blocked' && this.data!.monitor ? '_monitor' : '') + '_hint')}</span>
-            </button>
-          ))}
-        </div>
+        {this.head(lens, ranked)}
+        {this.lensBar()}
         <div className="BouncerMap-body">
           <div>
             {this.map(lens, ranked)}
@@ -240,6 +217,43 @@ export default class MapTab extends Component {
           </a>
           {this.data.source ? ' · ' + extractText(t('map.source', { month: this.data.source })) : ''}
         </p>
+      </div>
+    );
+  }
+
+  head(lens: Lens, ranked: Ranked) {
+    return (
+      <div className="BouncerMap-head">
+        <div>
+          <h3 className="BouncerMap-title">{this.headline(lens, ranked)}</h3>
+          <p className="BouncerMap-sub">{t('map.lenses.' + lens.key + '_sub', { days: this.days })}</p>
+        </div>
+        <div className="BouncerMap-period" role="group" aria-label={extractText(t('map.period'))}>
+          {[1, 7, 30].map((d) => (
+            <button type="button" aria-pressed={this.days === d} onclick={() => this.period(d)}>
+              {t('map.days_' + d)}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  lensBar() {
+    return (
+      <div className="BouncerMap-lenses" role="group" aria-label={extractText(t('map.lens'))}>
+        {LENSES.map((l) => (
+          <button
+            type="button"
+            className={'BouncerMap-lens BouncerMap-lens--' + l.key}
+            aria-pressed={this.lens === l.key}
+            onclick={() => (this.lens = l.key)}
+          >
+            <i />
+            <b>{t('map.lenses.' + l.key)}</b>
+            <span>{t('map.lenses.' + l.key + (l.key === 'blocked' && this.data!.monitor ? '_monitor' : '') + '_hint')}</span>
+          </button>
+        ))}
       </div>
     );
   }
@@ -279,7 +293,7 @@ export default class MapTab extends Component {
       .sort((a, b) => b.value - a.value);
   }
 
-  headline(lens: Lens, ranked: { row: Row; value: number }[]) {
+  headline(lens: Lens, ranked: Ranked) {
     const top = ranked[0];
 
     if (!top) return t('map.empty');
@@ -305,7 +319,7 @@ export default class MapTab extends Component {
     }
   }
 
-  map(lens: Lens, ranked: { row: Row; value: number }[]) {
+  map(lens: Lens, ranked: Ranked) {
     const max = ranked[0]?.value || 1;
     const byCode = new Map(ranked.map((x) => [x.row.code, x.value]));
     const fill = (code: string) => {
@@ -317,8 +331,6 @@ export default class MapTab extends Component {
 
       return `color-mix(in oklab, var(--bm-lens) ${Math.round(14 + 86 * k)}%, var(--bm-surface))`;
     };
-    const server = this.data!.server ? this.centre(this.data!.server) : null;
-    const routes = this.routes && server ? ranked.slice(0, 8).map((x) => [x.row.code, this.centre(x.row.code)] as const) : [];
     const scale = this.box[2] / 1000;
 
     return (
@@ -329,61 +341,79 @@ export default class MapTab extends Component {
           aria-label={extractText(t('map.map_label'))}
           oncreate={(v: Mithril.VnodeDOM) => (this.svg = v.dom as SVGSVGElement)}
         >
-          <g>
-            {world!.countries.map(([code, , d]) => (
-              <path
-                className={'BouncerMap-country' + (code === this.selected ? ' is-selected' : '')}
-                data-code={code}
-                d={d}
-                style={{ fill: fill(code) }}
-                onclick={() => code && this.pick(code)}
-              />
-            ))}
-          </g>
-          <g>
-            {world!.dots
-              .filter(([code]) => byCode.has(code) || this.rows.some((r) => r.code === code))
-              .map(([code, , [x, y]]) => (
-                <circle
-                  className={'BouncerMap-country' + (code === this.selected ? ' is-selected' : '')}
-                  data-code={code}
-                  cx={x}
-                  cy={y}
-                  r={3.6 * scale + 0.8}
-                  style={{ fill: fill(code) }}
-                  onclick={() => this.pick(code)}
-                />
-              ))}
-          </g>
-          <g className="BouncerMap-routes">
-            {routes.map(([code, from]) => {
-              if (!from || !server) return null;
-
-              const [x1, y1] = from;
-              const [x2, y2] = server;
-              const cy = Math.min(y1, y2) - Math.abs(x1 - x2) * 0.22 - 20;
-
-              return [<path d={`M${x1},${y1} Q${(x1 + x2) / 2},${cy} ${x2},${y2}`} />, <circle cx={x1} cy={y1} r={2.6 * scale + 0.5} />];
-            })}
-          </g>
-          {server
-            ? [
-                <circle className="BouncerMap-ping" cx={server[0]} cy={server[1]} r={4 * scale + 0.5} />,
-                <circle className="BouncerMap-server" cx={server[0]} cy={server[1]} r={4 * scale + 0.5} />,
-              ]
-            : null}
+          {this.shapes(fill, scale)}
+          {this.routeLines(ranked, scale)}
         </svg>
-        <div className="BouncerMap-tools">
-          {Object.keys(VIEWS).map((v) => (
-            <button type="button" aria-pressed={this.zoomed === v} onclick={() => this.zoom(v)}>
-              {t('map.views.' + v)}
-            </button>
-          ))}
-          <button type="button" aria-pressed={this.routes} onclick={() => (this.routes = !this.routes)}>
-            {t('map.routes')}
-          </button>
-        </div>
+        {this.tools()}
         <div className="BouncerMap-tip" oncreate={(v: Mithril.VnodeDOM) => (this.tip = v.dom as HTMLElement)} />
+      </div>
+    );
+  }
+
+  /** Countries, and dots for the small ones that have traffic. */
+  shapes(fill: (code: string) => string, scale: number) {
+    const shape = (code: string) => ({
+      className: 'BouncerMap-country' + (code === this.selected ? ' is-selected' : ''),
+      'data-code': code,
+      style: { fill: fill(code) },
+      onclick: () => code && this.pick(code),
+    });
+
+    return [
+      <g>
+        {world!.countries.map(([code, , d]) => (
+          <path d={d} {...shape(code)} />
+        ))}
+      </g>,
+      <g>
+        {world!.dots
+          .filter(([code]) => this.rows.some((r) => r.code === code))
+          .map(([code, , [x, y]]) => (
+            <circle cx={x} cy={y} r={3.6 * scale + 0.8} {...shape(code)} />
+          ))}
+      </g>,
+    ];
+  }
+
+  /** Dashed lines from the lens's top 8 countries to "your server". */
+  routeLines(ranked: Ranked, scale: number) {
+    const server = this.data!.server ? this.centre(this.data!.server) : null;
+
+    if (!server) return null;
+
+    const r = 4 * scale + 0.5;
+    const lines = this.routes
+      ? ranked.slice(0, 8).map(({ row }) => {
+          const from = this.centre(row.code);
+
+          if (!from) return null;
+
+          const [x1, y1] = from;
+          const [x2, y2] = server;
+          const cy = Math.min(y1, y2) - Math.abs(x1 - x2) * 0.22 - 20;
+
+          return [<path d={`M${x1},${y1} Q${(x1 + x2) / 2},${cy} ${x2},${y2}`} />, <circle cx={x1} cy={y1} r={2.6 * scale + 0.5} />];
+        })
+      : [];
+
+    return [
+      <g className="BouncerMap-routes">{lines}</g>,
+      <circle className="BouncerMap-ping" cx={server[0]} cy={server[1]} r={r} />,
+      <circle className="BouncerMap-server" cx={server[0]} cy={server[1]} r={r} />,
+    ];
+  }
+
+  tools() {
+    return (
+      <div className="BouncerMap-tools">
+        {Object.keys(VIEWS).map((v) => (
+          <button type="button" aria-pressed={this.zoomed === v} onclick={() => this.zoom(v)}>
+            {t('map.views.' + v)}
+          </button>
+        ))}
+        <button type="button" aria-pressed={this.routes} onclick={() => (this.routes = !this.routes)}>
+          {t('map.routes')}
+        </button>
       </div>
     );
   }
@@ -431,7 +461,7 @@ export default class MapTab extends Component {
     tip.style.top = Math.max(4, y) + 'px';
   }
 
-  legend(lens: Lens, ranked: { row: Row; value: number }[]) {
+  legend(lens: Lens, ranked: Ranked) {
     return (
       <div className="BouncerMap-legend">
         <span className="BouncerMap-ramp">
@@ -452,7 +482,7 @@ export default class MapTab extends Component {
     );
   }
 
-  ranking(lens: Lens, ranked: { row: Row; value: number }[]) {
+  ranking(lens: Lens, ranked: Ranked) {
     const max = ranked[0]?.value || 1;
     const shown = this.showAll ? ranked : ranked.slice(0, 10);
 
@@ -484,30 +514,7 @@ export default class MapTab extends Component {
     const code = this.selected!;
     const row = this.rows.find((r) => r.code === code);
     const d = this.dossier?.country === code ? this.dossier : null;
-    const parts: [string, number, string][] = row
-      ? [
-          ['people', row.people, 'var(--bm-people)'],
-          ['search', row.search, 'var(--bm-search)'],
-          ['ai', row.ai, 'var(--bm-ai)'],
-          ['other', row.other, 'var(--bm-share)'],
-          // AI crawlers turned away are already in the AI part.
-          ['blocked', row.blocked - row.aiBlocked, 'var(--bm-blocked)'],
-          ['probes', row.probes, 'var(--bm-probes)'],
-        ]
-      : [];
-    const all = row?.all || 0;
-    const pct = (n: number) => (all ? Math.round((n / all) * 100) + '%' : '');
     const change = row && row.previous ? Math.round((row.all / row.previous - 1) * 100) : null;
-    const hours = (values: number[], color: string) => {
-      const max = Math.max(1, ...values);
-
-      return values.map((v, h) => (
-        <i
-          title={String(h).padStart(2, '0') + ':00 UTC'}
-          style={{ background: `color-mix(in oklab, ${color} ${Math.round(10 + (v / max) * 90)}%, var(--bm-surface))` }}
-        />
-      ));
-    };
 
     return (
       <div className="BouncerMap-dossier">
@@ -518,86 +525,111 @@ export default class MapTab extends Component {
           <h4>{this.name(code)}</h4>
           <span className="BouncerMap-code">{code === '--' ? '?' : code}</span>
         </div>
-        {row ? (
-          <p className="BouncerMap-dossierLine">
-            {t('map.dossier_line', { requests: this.count(row.all), percent: all ? Math.round((row.bots / all) * 100) : 0 })}
-            {change !== null ? ' · ' + extractText(t('map.change', { change: (change >= 0 ? '+' : '−') + Math.abs(change) + '%' })) : ''}
-          </p>
-        ) : (
-          <p className="BouncerMap-dossierLine">{t('map.no_traffic')}</p>
-        )}
-        {row
-          ? [
-              <h6>{t('map.who')}</h6>,
-              <div className="BouncerMap-stack">
-                {parts
-                  .filter((p) => p[1])
-                  .map(([k, n, color]) => (
-                    <i title={extractText(t('map.parts.' + k))} style={{ flex: n, background: color }} />
-                  ))}
-              </div>,
-              <dl className="BouncerMap-kv">
-                {parts.map(([k, n, color]) => [
-                  <dt>
-                    <i className="BouncerMap-swatch" style={{ background: color }} />
-                    {t('map.parts.' + k)}
-                  </dt>,
-                  <dd>
-                    {this.count(n)} <small>{pct(n)}</small>
-                  </dd>,
-                ])}
-                <dt>{t('map.parts.members')}</dt>
-                <dd>{this.count(row.members)}</dd>
-              </dl>,
-              row.impostors
-                ? [
-                    <h6>{t('map.impostors')}</h6>,
-                    <dl className="BouncerMap-kv">
-                      <dt>{t('map.fake')}</dt>
-                      <dd>{this.count(row.fake)}</dd>
-                      <dt>{t('map.datacentre')}</dt>
-                      <dd>{this.count(row.datacentre)}</dd>
-                    </dl>,
-                  ]
-                : null,
-            ]
-          : null}
-        {!d ? (
-          <LoadingIndicator size="small" />
-        ) : (
-          [
-            d.bots.length
-              ? [
-                  <h6>{t('map.busiest')}</h6>,
-                  <dl className="BouncerMap-kv">
-                    {d.bots.map((b) => [
-                      <dt>
-                        {b.name} {b.ai ? <span className="BouncerMap-tag">{t('map.ai_tag')}</span> : null}
-                      </dt>,
-                      <dd>{this.count(b.hits)}</dd>,
-                    ])}
-                  </dl>,
-                ]
-              : null,
-            <h6>{t('map.hours')}</h6>,
-            <div className="BouncerMap-hours">
-              <span>{t('map.parts.people')}</span>
-              {hours(d.hours.people, 'var(--bm-people)')}
-              <span>{t('map.bots')}</span>
-              {hours(d.hours.bots, 'var(--bm-share)')}
-              <span>{t('map.parts.blocked')}</span>
-              {hours(d.hours.blocked, 'var(--bm-blocked)')}
-            </div>,
-            <h6>{t('map.fourteen')}</h6>,
-            <div className="BouncerMap-spark BouncerMap-spark--tall">
-              {d.trend.map((v) => (
-                <i style={{ height: Math.max(4, (v / Math.max(1, ...d.trend)) * 100) + '%' }} />
-              ))}
-            </div>,
-          ]
-        )}
+        <p className="BouncerMap-dossierLine">
+          {row
+            ? t('map.dossier_line', { requests: this.count(row.all), percent: row.all ? Math.round((row.bots / row.all) * 100) : 0 })
+            : t('map.no_traffic')}
+          {change !== null ? ' · ' + extractText(t('map.change', { change: (change >= 0 ? '+' : '−') + Math.abs(change) + '%' })) : ''}
+        </p>
+        {row ? this.breakdown(row) : null}
+        {d ? this.details(d) : <LoadingIndicator size="small" />}
       </div>
     );
+  }
+
+  /** Who came from the country, as one stacked bar and its numbers, and its impostors. */
+  breakdown(row: Row) {
+    const parts: [string, number, string][] = [
+      ['people', row.people, 'var(--bm-people)'],
+      ['search', row.search, 'var(--bm-search)'],
+      ['ai', row.ai, 'var(--bm-ai)'],
+      ['other', row.other, 'var(--bm-share)'],
+      // AI crawlers turned away are already in the AI part.
+      ['blocked', row.blocked - row.aiBlocked, 'var(--bm-blocked)'],
+      ['probes', row.probes, 'var(--bm-probes)'],
+    ];
+    const pct = (n: number) => (row.all ? Math.round((n / row.all) * 100) + '%' : '');
+
+    return [
+      <h6>{t('map.who')}</h6>,
+      <div className="BouncerMap-stack">
+        {parts
+          .filter((p) => p[1])
+          .map(([k, n, color]) => (
+            <i title={extractText(t('map.parts.' + k))} style={{ flex: n, background: color }} />
+          ))}
+      </div>,
+      <dl className="BouncerMap-kv">
+        {parts.map(([k, n, color]) => [
+          <dt>
+            <i className="BouncerMap-swatch" style={{ background: color }} />
+            {t('map.parts.' + k)}
+          </dt>,
+          <dd>
+            {this.count(n)} <small>{pct(n)}</small>
+          </dd>,
+        ])}
+        <dt>{t('map.parts.members')}</dt>
+        <dd>{this.count(row.members)}</dd>
+      </dl>,
+      row.impostors
+        ? [
+            <h6>{t('map.impostors')}</h6>,
+            <dl className="BouncerMap-kv">
+              <dt>{t('map.fake')}</dt>
+              <dd>{this.count(row.fake)}</dd>
+              <dt>{t('map.datacentre')}</dt>
+              <dd>{this.count(row.datacentre)}</dd>
+            </dl>,
+          ]
+        : null,
+    ];
+  }
+
+  /** The country's busiest crawlers, its hours of day and its last 14 days, loaded when it's picked. */
+  details(d: Dossier) {
+    const hours = (values: number[], color: string) => {
+      const max = Math.max(1, ...values);
+
+      return values.map((v, h) => (
+        <i
+          title={String(h).padStart(2, '0') + ':00 UTC'}
+          style={{ background: `color-mix(in oklab, ${color} ${Math.round(10 + (v / max) * 90)}%, var(--bm-surface))` }}
+        />
+      ));
+    };
+    const top = Math.max(1, ...d.trend);
+
+    return [
+      d.bots.length
+        ? [
+            <h6>{t('map.busiest')}</h6>,
+            <dl className="BouncerMap-kv">
+              {d.bots.map((b) => [
+                <dt>
+                  {b.name} {b.ai ? <span className="BouncerMap-tag">{t('map.ai_tag')}</span> : null}
+                </dt>,
+                <dd>{this.count(b.hits)}</dd>,
+              ])}
+            </dl>,
+          ]
+        : null,
+      <h6>{t('map.hours')}</h6>,
+      <div className="BouncerMap-hours">
+        <span>{t('map.parts.people')}</span>
+        {hours(d.hours.people, 'var(--bm-people)')}
+        <span>{t('map.bots')}</span>
+        {hours(d.hours.bots, 'var(--bm-share)')}
+        <span>{t('map.parts.blocked')}</span>
+        {hours(d.hours.blocked, 'var(--bm-blocked)')}
+      </div>,
+      <h6>{t('map.fourteen')}</h6>,
+      <div className="BouncerMap-spark BouncerMap-spark--tall">
+        {d.trend.map((v) => (
+          <i style={{ height: Math.max(4, (v / top) * 100) + '%' }} />
+        ))}
+      </div>,
+    ];
   }
 
   figures() {

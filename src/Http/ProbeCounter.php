@@ -30,10 +30,10 @@ class ProbeCounter implements MiddlewareInterface
     public function process(Request $request, Handler $handler): Response
     {
         if (Recorder::probe(Guard::path($request)) && RequestUtil::getActor($request)->isGuest()) {
-            $ip = $this->clientIp->resolve($request);
+            [$ip, $edgeCountry] = $this->clientIp->visitor($request);
 
             if (ClientIp::isPublic($ip)) {
-                $this->recorder->record($ip, 'Z', null, $this->clientIp->viaCloudflare ? strtoupper($request->getHeaderLine('CF-IPCountry')) : null);
+                $this->recorder->record($ip, 'Z', null, $edgeCountry);
             }
         }
 

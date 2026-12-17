@@ -5,6 +5,7 @@ namespace ErnestDefoe\Bouncer\Tests\integration\api;
 use ErnestDefoe\Bouncer\Geo\CountryFile;
 use ErnestDefoe\Bouncer\Geo\Ledger;
 use ErnestDefoe\Bouncer\Geo\Recorder;
+use ErnestDefoe\Bouncer\Geo\Storage;
 use ErnestDefoe\Bouncer\Tests\integration\BouncerTestCase;
 use Flarum\Foundation\Paths;
 use PHPUnit\Framework\Attributes\Test;
@@ -169,7 +170,7 @@ class MapTest extends BouncerTestCase
         $this->app();
         $this->countries();
 
-        for ($i = 0; $i < Recorder::MAX_PENDING; $i++) {
+        for ($i = 0; $i < Storage::MAX_PENDING; $i++) {
             touch($this->storage().'/geo/'.gmdate('YmdHi', time() - 120 - 60 * $i).'.log');
         }
 

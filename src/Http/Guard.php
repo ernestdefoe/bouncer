@@ -72,25 +72,23 @@ class Guard implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        $ip = $this->clientIp->resolve($request);
+        [$ip, $edgeCountry] = $this->clientIp->visitor($request);
         $pass = $request->getCookieParams()[$this->cookies->getName(self::COOKIE)] ?? null;
         $verdict = $this->inspector->inspect($request, $ip, is_string($pass) ? $pass : null, $this->api);
         $monitor = $this->settings->monitorOnly();
 
-        $class = Recorder::classify($verdict, $this->api);
-
-        if ($class !== null) {
-            $this->recorder->record($ip, $class, in_array($class, ['S', 'A', 'B', 'Y'], true) ? $verdict->bot : null, $this->edgeCountry($request));
-        }
+        $this->recorder->count($verdict, $ip, $edgeCountry, $this->api);
 
         if ($verdict->log || $verdict->action !== Verdict::PASS) {
             $this->log->record($ip, $request->getHeaderLine('User-Agent'), $path, $verdict->logAction($monitor), $verdict->reason, $verdict->bot);
         }
 
-        if ($verdict->action === Verdict::PASS || $monitor) {
-            return $handler->handle($request);
-        }
+        return $verdict->action === Verdict::PASS || $monitor ? $handler->handle($request) : $this->refuse($request, $verdict, $ip);
+    }
 
+    /** The answer to a request Bouncer doesn't let through. */
+    protected function refuse(Request $request, Verdict $verdict, string $ip): Response
+    {
         return match ($verdict->action) {
             Verdict::CHALLENGE => $this->challenge === null
                 ? $this->apiError(403, 'bouncer_challenge_required', 'Open the forum in a browser to continue.')
@@ -116,13 +114,8 @@ class Guard implements MiddlewareInterface
         }
 
         $session->put(self::COUNTED, true);
-        $this->recorder->record($this->clientIp->resolve($request), 'M', null, $this->edgeCountry($request));
-    }
-
-    /** Cloudflare's country for the visitor, trusted only when the address came from Cloudflare. */
-    protected function edgeCountry(Request $request): ?string
-    {
-        return $this->clientIp->viaCloudflare ? strtoupper($request->getHeaderLine('CF-IPCountry')) : null;
+        [$ip, $edgeCountry] = $this->clientIp->visitor($request);
+        $this->recorder->record($ip, 'M', null, $edgeCountry);
     }
 
     /** The path below the forum's base URL, "/api/..." included. */

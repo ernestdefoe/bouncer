@@ -24,9 +24,6 @@ use Psr\Http\Message\ServerRequestInterface;
  */
 class ClientIp
 {
-    /** Whether the last resolve() took the address from Cloudflare (so its CF-* headers are Cloudflare's own). */
-    public bool $viaCloudflare = false;
-
     public function __construct(
         protected Settings $settings,
         protected Networks $networks,
@@ -34,6 +31,18 @@ class ClientIp
     }
 
     public function resolve(ServerRequestInterface $request): string
+    {
+        return $this->visitor($request)[0];
+    }
+
+    /**
+     * The visitor's address, and their country as Cloudflare saw it: only
+     * when the address came from Cloudflare itself, so its CF-* headers are
+     * Cloudflare's own and not the visitor's.
+     *
+     * @return array{0: string, 1: ?string}
+     */
+    public function visitor(ServerRequestInterface $request): array
     {
         $server = $request->getServerParams();
         $ip = self::valid((string) ($server['REMOTE_ADDR'] ?? '')) ?? (string) $request->getAttribute('ipAddress', '');
@@ -62,15 +71,15 @@ class ClientIp
             }
         }
 
-        $this->viaCloudflare = false;
-
         if ($this->networks->cloudflare()->contains($ip)) {
             $visitor = self::valid($request->getHeaderLine('CF-Connecting-IP'));
-            $this->viaCloudflare = $visitor !== null;
-            $ip = $visitor ?? $ip;
+
+            if ($visitor !== null) {
+                return [$visitor, strtoupper($request->getHeaderLine('CF-IPCountry')) ?: null];
+            }
         }
 
-        return $ip;
+        return [$ip, null];
     }
 
     /**

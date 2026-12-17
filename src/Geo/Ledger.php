@@ -18,8 +18,7 @@ use Illuminate\Database\ConnectionInterface;
  *
  * The reads use selectRaw only for sum(hits) with GROUP BY, which the query
  * builder has no grouped form of; they name no table, so prefixes don't
- * matter, and they take no input but a bound date. The minute files are
- * read and deleted by path, as Recorder writes them (see there).
+ * matter, and they take no input but a bound date.
  */
 class Ledger
 {
@@ -31,7 +30,7 @@ class Ledger
 
     public function __construct(
         protected ConnectionInterface $db,
-        protected Recorder $recorder,
+        protected Storage $storage,
         protected Settings $settings,
         protected Cache $cache,
     ) {
@@ -40,69 +39,60 @@ class Ledger
     /** Whether a finished minute is waiting to be folded (the scheduler asks every minute). */
     public function pending(): bool
     {
-        return $this->files() !== [];
+        return $this->storage->minutes() !== [];
     }
 
     /** How many finished minutes wait: more than a few means the scheduler isn't running. */
     public function backlog(): int
     {
-        return count($this->files());
+        return count($this->storage->minutes());
     }
 
-    /** @return int the minute files folded */
-    public function fold(): int
+    /**
+     * Add up waiting minutes, oldest first.
+     *
+     * @param int|null $limit at most this many (the admin page's own fold stays short)
+     * @return int the minutes folded
+     */
+    public function fold(?int $limit = null): int
     {
-        $files = $this->files();
+        $minutes = array_slice($this->storage->minutes(), 0, $limit);
 
-        if ($files === [] || ! $this->cache->add(self::LOCK, 1, 120)) {
+        if ($minutes === [] || ! $this->cache->add(self::LOCK, 1, 120)) {
             return 0;
         }
 
+        $claimed = [];
+
         try {
-            $days = $hours = $bots = [];
-            $claimed = [];
+            $tally = ['days' => [], 'hours' => [], 'bots' => []];
 
-            foreach ($files as $file) {
-                // Claimed by renaming first: a file that can't be deleted afterwards is never counted twice.
-                $minute = basename($file, '.log');
-                $claim = substr($file, 0, -4).'.folding';
+            foreach ($minutes as $minute) {
+                $lines = $this->storage->claim($minute);
 
-                if (! @rename($file, $claim)) {
-                    continue;
-                }
-
-                $claimed[] = $file = $claim;
-                $day = substr($minute, 0, 4).'-'.substr($minute, 4, 2).'-'.substr($minute, 6, 2);
-                $hour = $day.' '.substr($minute, 8, 2).':00:00';
-
-                foreach (file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
-                    if (! preg_match('/^([A-Z]{2}|--) ([PHMSABXYFDZ])(?: ([A-Za-z0-9._-]{1,48}))?$/', $line, $m)) {
-                        continue;
-                    }
-
-                    $days[$day][$m[1]][$m[2]] = ($days[$day][$m[1]][$m[2]] ?? 0) + 1;
-                    $hours[$hour][$m[1]][$m[2]] = ($hours[$hour][$m[1]][$m[2]] ?? 0) + 1;
-
-                    if (isset($m[3])) {
-                        $bots[$day][$m[1]][$m[3]] = ($bots[$day][$m[1]][$m[3]] ?? 0) + 1;
-                    }
+                if ($lines !== null) {
+                    $claimed[] = $minute;
+                    $this->tally($minute, $lines, $tally);
                 }
             }
 
-            $this->db->transaction(function () use ($days, $hours, $bots) {
-                $this->add('bouncer_map_days', 'day', 'class', $days);
-                $this->add('bouncer_map_hours', 'hour', 'class', $hours);
-                $this->add('bouncer_map_bots', 'day', 'bot', $bots);
+            $this->db->transaction(function () use ($tally) {
+                $this->add('bouncer_map_days', 'day', 'class', $tally['days']);
+                $this->add('bouncer_map_hours', 'hour', 'class', $tally['hours']);
+                $this->add('bouncer_map_bots', 'day', 'bot', $tally['bots']);
             });
+        } catch (\Throwable $e) {
+            // Nothing was written: put the minutes back for the next run, and say so.
+            array_map($this->storage->release(...), $claimed);
 
-            foreach ($claimed as $file) {
-                @unlink($file);
-            }
-
-            return count($claimed);
+            throw $e;
         } finally {
             $this->cache->forget(self::LOCK);
         }
+
+        array_map($this->storage->done(...), $claimed);
+
+        return count($claimed);
     }
 
     /** Drop rows past their keeping time, and minute files a broken fold left behind. */
@@ -114,11 +104,30 @@ class Ledger
         $this->db->table('bouncer_map_hours')
             ->where('hour', '<', CarbonImmutable::now('UTC')->subDays(self::HOUR_DAYS)->format('Y-m-d H:00:00'))
             ->delete();
+        $this->storage->prune();
+    }
 
-        // Two globs: GLOB_BRACE doesn't exist on Alpine's musl, where many Flarum images run.
-        foreach ([...glob($this->recorder->directory().'/*.log') ?: [], ...glob($this->recorder->directory().'/*.folding') ?: []] as $file) {
-            if (filemtime($file) < time() - 2 * 86400) {
-                @unlink($file);
+    /**
+     * Count one minute's lines into the tally (lines that don't parse are skipped).
+     *
+     * @param list<string> $lines
+     * @param array{days: array<string, array<string, array<string, int>>>, hours: array<string, array<string, array<string, int>>>, bots: array<string, array<string, array<string, int>>>} $tally
+     */
+    protected function tally(string $minute, array $lines, array &$tally): void
+    {
+        $day = substr($minute, 0, 4).'-'.substr($minute, 4, 2).'-'.substr($minute, 6, 2);
+        $hour = $day.' '.substr($minute, 8, 2).':00:00';
+
+        foreach ($lines as $line) {
+            if (! preg_match('/^([A-Z]{2}|--) ([PHMSABXYFDZ])(?: ([A-Za-z0-9._-]{1,48}))?$/', $line, $m)) {
+                continue;
+            }
+
+            $tally['days'][$day][$m[1]][$m[2]] = ($tally['days'][$day][$m[1]][$m[2]] ?? 0) + 1;
+            $tally['hours'][$hour][$m[1]][$m[2]] = ($tally['hours'][$hour][$m[1]][$m[2]] ?? 0) + 1;
+
+            if (isset($m[3])) {
+                $tally['bots'][$day][$m[1]][$m[3]] = ($tally['bots'][$day][$m[1]][$m[3]] ?? 0) + 1;
             }
         }
     }
@@ -206,19 +215,6 @@ class Ledger
         }
 
         return ['country' => $country, 'bots' => $bots, 'hours' => $hours, 'trend' => $trend];
-    }
-
-    /** @return list<string> finished minute files, oldest first */
-    protected function files(): array
-    {
-        $before = gmdate('YmdHi', time() - 60);
-        $files = array_filter(
-            glob($this->recorder->directory().'/*.log') ?: [],
-            fn (string $file) => strcmp(basename($file, '.log'), $before) <= 0
-        );
-        sort($files);
-
-        return $files;
     }
 
     /**
