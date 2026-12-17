@@ -11,6 +11,7 @@ use ErnestDefoe\Bouncer\ClientIp;
 use ErnestDefoe\Bouncer\Console\MapCommand;
 use ErnestDefoe\Bouncer\Geo\Countries;
 use ErnestDefoe\Bouncer\Geo\Ledger;
+use ErnestDefoe\Bouncer\Geo\Storage;
 use ErnestDefoe\Bouncer\Job\RefreshNetworks;
 use ErnestDefoe\Bouncer\Log;
 use ErnestDefoe\Bouncer\Network\Networks;
@@ -68,6 +69,7 @@ class BouncerResource extends AbstractResource
         protected Client $http,
         protected Ledger $ledger,
         protected Countries $countries,
+        protected Storage $storage,
     ) {
     }
 
@@ -102,7 +104,7 @@ class BouncerResource extends AbstractResource
                     self::days($context)
                 )),
             Endpoint::make('mapWorld')->route('GET', '/map/world')->admin()
-                ->action(fn () => (array) json_decode((string) file_get_contents(__DIR__.'/../../resources/map/world.json'), true))
+                ->action(fn () => $this->storage->world())
                 ->response(fn (Context $context, array $world) => new JsonResponse($world, 200, ['Cache-Control' => 'private, max-age=604800'])),
             Endpoint::make('mapDownload')->route('POST', '/map/download')->admin()
                 ->action(function () {
@@ -196,12 +198,9 @@ class BouncerResource extends AbstractResource
     /** @return array<string, mixed> */
     protected function map(Context $context): array
     {
-        $backlog = $this->ledger->backlog();
-        // A few minutes at most, so this request stays short; the scheduler adds up the rest.
-        $this->ledger->fold(10);
-
+        // Only the scheduler adds minutes up; this page says when it isn't keeping up.
         return $this->ledger->overview(self::days($context)) + [
-            'stalled' => $backlog > 5,
+            'stalled' => $this->ledger->backlog() > 5,
             'source' => $this->countries->available() ? $this->settings->get('map_source') : null,
             'enabled' => $this->settings->countryStats(),
             'monitor' => $this->settings->monitorOnly(),

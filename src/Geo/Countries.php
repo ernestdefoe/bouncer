@@ -55,8 +55,7 @@ class Countries
 
         $index = strlen($address) === 4 ? $this->offsets[0] : $this->offsets[2];
 
-        fseek($handle, $index + unpack('n', $address)[1] * 4);
-        $bounds = unpack('Nlo/Nhi', (string) fread($handle, 8));
+        $bounds = unpack('Nlo/Nhi', $this->storage->read($handle, $index + unpack('n', $address)[1] * 4, 8));
 
         if ($bounds === false) {
             return null;
@@ -81,16 +80,11 @@ class Countries
         $records = $size === 5 ? $this->offsets[1] : $this->offsets[3];
 
         if ($size === 5) {
-            fseek($handle, $records + $lo * 5);
-            $run = (string) fread($handle, ($hi - $lo + 1) * 5);
+            $run = $this->storage->read($handle, $records + $lo * 5, ($hi - $lo + 1) * 5);
             $first = $lo;
             $read = fn (int $i) => substr($run, ($i - $first) * 5, 5);
         } else {
-            $read = function (int $i) use ($handle, $records): string {
-                fseek($handle, $records + $i * 17);
-
-                return (string) fread($handle, 17);
-            };
+            $read = fn (int $i) => $this->storage->read($handle, $records + $i * 17, 17);
         }
 
         while ($lo < $hi) {
@@ -120,16 +114,16 @@ class Countries
             return null;
         }
 
-        $bytes = (string) fread($handle, CountryFile::HEADER);
+        $bytes = $this->storage->read($handle, 0, CountryFile::HEADER);
         $header = strlen($bytes) === CountryFile::HEADER ? unpack('a4magic/Cversion/x3/Nbuilt/Nfour/Nsix/ncodes', $bytes) : false;
 
         if ($header === false || $header['magic'] !== CountryFile::MAGIC || $header['version'] !== CountryFile::VERSION) {
-            fclose($handle);
+            $this->storage->close($handle);
 
             return null;
         }
 
-        $this->codes = str_split((string) fread($handle, $header['codes'] * 2), 2);
+        $this->codes = str_split($this->storage->read($handle, CountryFile::HEADER, $header['codes'] * 2), 2);
         $index4 = CountryFile::HEADER + $header['codes'] * 2;
         $records4 = $index4 + CountryFile::INDEX;
         $index6 = $records4 + $header['four'] * 5;

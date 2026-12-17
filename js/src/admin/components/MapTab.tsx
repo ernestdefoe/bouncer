@@ -5,77 +5,10 @@ import LoadingIndicator from 'flarum/common/components/LoadingIndicator';
 import extractText from 'flarum/common/utils/extractText';
 import type Mithril from 'mithril';
 import { t } from '../common';
-
-type Classes = Partial<Record<'P' | 'H' | 'M' | 'S' | 'A' | 'B' | 'X' | 'Y' | 'F' | 'D' | 'Z', number>>;
-
-interface Overview {
-  days: number;
-  countries: Record<string, Classes>;
-  previous: Record<string, number>;
-  trend: Record<string, number[]>;
-  source: string | null;
-  enabled: boolean;
-  monitor: boolean;
-  stalled: boolean;
-  server: string | null;
-  download: { state: string; error?: string; month?: string };
-}
-
-interface Dossier {
-  country: string;
-  bots: { name: string; hits: number; ai: boolean }[];
-  hours: { people: number[]; bots: number[]; blocked: number[] };
-  trend: number[];
-}
-
-interface World {
-  countries: [string, string, string, [number, number]][];
-  dots: [string, string, [number, number]][];
-}
-
-/** One country's totals, as the lenses read them. */
-interface Row {
-  code: string;
-  all: number;
-  people: number;
-  members: number;
-  search: number;
-  ai: number;
-  aiBlocked: number;
-  other: number;
-  blocked: number;
-  impostors: number;
-  fake: number;
-  datacentre: number;
-  probes: number;
-  bots: number;
-  previous: number;
-}
-
-type Ranked = { row: Row; value: number }[];
-
-type LensKey = 'blocked' | 'share' | 'ai' | 'people' | 'probes' | 'impostors';
-
-interface Lens {
-  key: LensKey;
-  value: (r: Row) => number | null;
-  percent?: boolean;
-}
-
-const LENSES: Lens[] = [
-  { key: 'blocked', value: (r) => r.blocked },
-  { key: 'share', value: (r) => (r.all >= 300 ? Math.round((r.bots / r.all) * 100) : null), percent: true },
-  { key: 'ai', value: (r) => r.ai },
-  { key: 'people', value: (r) => r.people },
-  { key: 'probes', value: (r) => r.probes },
-  { key: 'impostors', value: (r) => r.impostors },
-];
-
-const VIEWS: Record<string, [number, number, number, number]> = {
-  world: [0, 0, 1000, 500],
-  europe: [440, 50, 200, 100],
-  asia: [590, 60, 400, 200],
-};
+import CountryDossier from './map/CountryDossier';
+import MapFigures from './map/MapFigures';
+import { LENSES, VIEWS, count, countryName, toRows } from './map/model';
+import type { Dossier, Lens, LensKey, Overview, Ranked, Row, World } from './map/model';
 
 /** Loaded once per admin session: about 35 KB gzipped, only when the map is opened. */
 let world: World | null = null;
@@ -100,19 +33,12 @@ export default class MapTab extends Component {
   svg: SVGSVGElement | null = null;
   tip: HTMLElement | null = null;
   narrow = false;
-  names: Intl.DisplayNames | null = null;
   observer: ResizeObserver | null = null;
   frame = 0;
   box = VIEWS.world.slice() as number[];
 
   oninit(vnode: Mithril.Vnode) {
     super.oninit(vnode);
-
-    try {
-      this.names = new Intl.DisplayNames([app.translator.getLocale() || 'en'], { type: 'region' });
-    } catch {
-      this.names = null;
-    }
 
     this.load();
   }
@@ -154,29 +80,7 @@ export default class MapTab extends Component {
 
   set(data: Overview) {
     this.data = data;
-    this.rows = Object.entries(data.countries).map(([code, c]) => {
-      const n = (k: keyof Classes) => c[k] ?? 0;
-      // An AI crawler turned away (Y) counts as AI and as blocked.
-      const blocked = n('X') + n('Y') + n('F') + n('D');
-
-      return {
-        code,
-        all: Object.values(c).reduce((a, b) => a + (b ?? 0), 0),
-        people: n('P') + n('H') + n('M'),
-        members: n('M'),
-        search: n('S'),
-        ai: n('A') + n('Y'),
-        aiBlocked: n('Y'),
-        other: n('B'),
-        blocked,
-        impostors: n('F') + n('D'),
-        fake: n('F'),
-        datacentre: n('D'),
-        probes: n('Z'),
-        bots: n('S') + n('A') + n('B') + blocked + n('Z'),
-        previous: data.previous[code] ?? 0,
-      };
-    });
+    this.rows = toRows(data);
   }
 
   view() {
@@ -205,11 +109,19 @@ export default class MapTab extends Component {
             {this.legend(lens, ranked)}
           </div>
           <aside className="BouncerMap-side" aria-live="polite">
-            {this.selected ? this.dossierView() : this.ranking(lens, ranked)}
+            {this.selected ? (
+              <CountryDossier
+                code={this.selected}
+                row={this.rows.find((r) => r.code === this.selected)}
+                dossier={this.dossier}
+                onclose={() => this.close()}
+              />
+            ) : (
+              this.ranking(lens, ranked)
+            )}
           </aside>
         </div>
-        {this.figures()}
-        {this.insights()}
+        <MapFigures rows={this.rows} monitor={this.data.monitor} onpick={(code: string) => this.pick(code)} />
         <p className="BouncerMap-foot">
           {t('map.foot')}{' '}
           <a href="https://db-ip.com" target="_blank" rel="noopener">
@@ -301,7 +213,7 @@ export default class MapTab extends Component {
     const total = (k: keyof Row) => this.rows.reduce((a, r) => a + (r[k] as number), 0);
     const all = total('all');
     const share = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : 0);
-    const name = this.name(top.row.code);
+    const name = countryName(top.row.code);
 
     switch (lens.key) {
       case 'blocked':
@@ -309,13 +221,13 @@ export default class MapTab extends Component {
       case 'share':
         return t('map.head.share', { percent: share(total('bots'), all), name, top: top.value });
       case 'ai':
-        return t('map.head.ai', { count: this.count(total('ai')), name, percent: share(top.value, total('ai')) });
+        return t('map.head.ai', { count: count(total('ai')), name, percent: share(top.value, total('ai')) });
       case 'people':
-        return t('map.head.people', { count: this.count(total('people')), countries: ranked.length, name });
+        return t('map.head.people', { count: count(total('people')), countries: ranked.length, name });
       case 'probes':
-        return t('map.head.probes', { count: this.count(total('probes')), name });
+        return t('map.head.probes', { count: count(total('probes')), name });
       default:
-        return t('map.head.impostors', { count: this.count(total('impostors')), name });
+        return t('map.head.impostors', { count: count(total('impostors')), name });
     }
   }
 
@@ -441,11 +353,11 @@ export default class MapTab extends Component {
     const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
     tip.innerHTML =
-      `<b>${esc(this.name(code))}</b>` +
+      `<b>${esc(countryName(code))}</b>` +
       (row
-        ? `<div class="BouncerMap-tipValue">${value === null ? '–' : esc(lens.percent ? value + '%' : this.count(value))}</div>` +
+        ? `<div class="BouncerMap-tipValue">${value === null ? '–' : esc(lens.percent ? value + '%' : count(value))}</div>` +
           `<div>${esc(extractText(t(value === null ? 'map.too_few' : 'map.lenses.' + lens.key + '_unit')))}</div>` +
-          `<div>${esc(extractText(t('map.tip_line', { requests: this.count(row.all), visits: this.count(row.people), percent: row.all ? Math.round((row.bots / row.all) * 100) : 0 })))}</div>` +
+          `<div>${esc(extractText(t('map.tip_line', { requests: count(row.all), visits: count(row.people), percent: row.all ? Math.round((row.bots / row.all) * 100) : 0 })))}</div>` +
           `<div class="BouncerMap-spark">${trend.map((v) => `<i style="height:${Math.max(4, (v / max) * 100)}%"></i>`).join('')}</div>`
         : `<div>${esc(extractText(t('map.no_traffic')))}</div>`);
 
@@ -465,7 +377,7 @@ export default class MapTab extends Component {
     return (
       <div className="BouncerMap-legend">
         <span className="BouncerMap-ramp">
-          {lens.percent ? '0%' : '0'} <i /> {lens.percent ? '100%' : this.count(ranked[0]?.value || 0)}
+          {lens.percent ? '0%' : '0'} <i /> {lens.percent ? '100%' : count(ranked[0]?.value || 0)}
         </span>
         <span>
           <i className="BouncerMap-swatch BouncerMap-swatch--none" />
@@ -495,10 +407,10 @@ export default class MapTab extends Component {
           <button type="button" className="BouncerMap-row" onclick={() => this.pick(row.code)}>
             <span className="BouncerMap-code">{row.code === '--' ? '?' : row.code}</span>
             <span>
-              <span className="BouncerMap-rowName">{this.name(row.code)}</span>
+              <span className="BouncerMap-rowName">{countryName(row.code)}</span>
               <span className="BouncerMap-bar" style={{ width: Math.max(3, (value / max) * 100) + '%' }} />
             </span>
-            <span className="BouncerMap-rowValue">{lens.percent ? value + '%' : this.count(value)}</span>
+            <span className="BouncerMap-rowValue">{lens.percent ? value + '%' : count(value)}</span>
           </button>
         ))}
       </div>,
@@ -508,211 +420,6 @@ export default class MapTab extends Component {
         </Button>
       ) : null,
     ];
-  }
-
-  dossierView() {
-    const code = this.selected!;
-    const row = this.rows.find((r) => r.code === code);
-    const d = this.dossier?.country === code ? this.dossier : null;
-    const change = row && row.previous ? Math.round((row.all / row.previous - 1) * 100) : null;
-
-    return (
-      <div className="BouncerMap-dossier">
-        <Button className="Button Button--link" onclick={() => this.close()}>
-          {t('map.back')}
-        </Button>
-        <div className="BouncerMap-dossierHead">
-          <h4>{this.name(code)}</h4>
-          <span className="BouncerMap-code">{code === '--' ? '?' : code}</span>
-        </div>
-        <p className="BouncerMap-dossierLine">
-          {row
-            ? t('map.dossier_line', { requests: this.count(row.all), percent: row.all ? Math.round((row.bots / row.all) * 100) : 0 })
-            : t('map.no_traffic')}
-          {change !== null ? ' · ' + extractText(t('map.change', { change: (change >= 0 ? '+' : '−') + Math.abs(change) + '%' })) : ''}
-        </p>
-        {row ? this.breakdown(row) : null}
-        {d ? this.details(d) : <LoadingIndicator size="small" />}
-      </div>
-    );
-  }
-
-  /** Who came from the country, as one stacked bar and its numbers, and its impostors. */
-  breakdown(row: Row) {
-    const parts: [string, number, string][] = [
-      ['people', row.people, 'var(--bm-people)'],
-      ['search', row.search, 'var(--bm-search)'],
-      ['ai', row.ai, 'var(--bm-ai)'],
-      ['other', row.other, 'var(--bm-share)'],
-      // AI crawlers turned away are already in the AI part.
-      ['blocked', row.blocked - row.aiBlocked, 'var(--bm-blocked)'],
-      ['probes', row.probes, 'var(--bm-probes)'],
-    ];
-    const pct = (n: number) => (row.all ? Math.round((n / row.all) * 100) + '%' : '');
-
-    return [
-      <h6>{t('map.who')}</h6>,
-      <div className="BouncerMap-stack">
-        {parts
-          .filter((p) => p[1])
-          .map(([k, n, color]) => (
-            <i title={extractText(t('map.parts.' + k))} style={{ flex: n, background: color }} />
-          ))}
-      </div>,
-      <dl className="BouncerMap-kv">
-        {parts.map(([k, n, color]) => [
-          <dt>
-            <i className="BouncerMap-swatch" style={{ background: color }} />
-            {t('map.parts.' + k)}
-          </dt>,
-          <dd>
-            {this.count(n)} <small>{pct(n)}</small>
-          </dd>,
-        ])}
-        <dt>{t('map.parts.members')}</dt>
-        <dd>{this.count(row.members)}</dd>
-      </dl>,
-      row.impostors
-        ? [
-            <h6>{t('map.impostors')}</h6>,
-            <dl className="BouncerMap-kv">
-              <dt>{t('map.fake')}</dt>
-              <dd>{this.count(row.fake)}</dd>
-              <dt>{t('map.datacentre')}</dt>
-              <dd>{this.count(row.datacentre)}</dd>
-            </dl>,
-          ]
-        : null,
-    ];
-  }
-
-  /** The country's busiest crawlers, its hours of day and its last 14 days, loaded when it's picked. */
-  details(d: Dossier) {
-    const hours = (values: number[], color: string) => {
-      const max = Math.max(1, ...values);
-
-      return values.map((v, h) => (
-        <i
-          title={String(h).padStart(2, '0') + ':00 UTC'}
-          style={{ background: `color-mix(in oklab, ${color} ${Math.round(10 + (v / max) * 90)}%, var(--bm-surface))` }}
-        />
-      ));
-    };
-    const top = Math.max(1, ...d.trend);
-
-    return [
-      d.bots.length
-        ? [
-            <h6>{t('map.busiest')}</h6>,
-            <dl className="BouncerMap-kv">
-              {d.bots.map((b) => [
-                <dt>
-                  {b.name} {b.ai ? <span className="BouncerMap-tag">{t('map.ai_tag')}</span> : null}
-                </dt>,
-                <dd>{this.count(b.hits)}</dd>,
-              ])}
-            </dl>,
-          ]
-        : null,
-      <h6>{t('map.hours')}</h6>,
-      <div className="BouncerMap-hours">
-        <span>{t('map.parts.people')}</span>
-        {hours(d.hours.people, 'var(--bm-people)')}
-        <span>{t('map.bots')}</span>
-        {hours(d.hours.bots, 'var(--bm-share)')}
-        <span>{t('map.parts.blocked')}</span>
-        {hours(d.hours.blocked, 'var(--bm-blocked)')}
-      </div>,
-      <h6>{t('map.fourteen')}</h6>,
-      <div className="BouncerMap-spark BouncerMap-spark--tall">
-        {d.trend.map((v) => (
-          <i style={{ height: Math.max(4, (v / top) * 100) + '%' }} />
-        ))}
-      </div>,
-    ];
-  }
-
-  figures() {
-    const total = (k: keyof Row) => this.rows.reduce((a, r) => a + (r[k] as number), 0);
-    const all = total('all');
-    const previous = total('previous');
-    const change = previous ? Math.round((all / previous - 1) * 100) : null;
-    const known = this.rows.filter((r) => r.code !== '--');
-    const items: [Mithril.Children, Mithril.Children, Mithril.Children][] = [
-      [t('map.fig.countries'), known.length, t('map.fig.countries_sub', { count: known.filter((r) => r.people).length })],
-      [
-        t('map.fig.requests'),
-        this.count(all),
-        change === null ? (
-          ''
-        ) : (
-          <span className={change >= 0 ? 'is-up' : 'is-down'}>{t('map.change', { change: (change >= 0 ? '+' : '−') + Math.abs(change) + '%' })}</span>
-        ),
-      ],
-      [t('map.fig.visits'), this.count(total('people')), t('map.fig.visits_sub', { count: this.count(total('members')) })],
-      [t('map.fig.share'), (all ? Math.round((total('bots') / all) * 100) : 0) + '%', t('map.fig.share_sub', { count: this.count(total('search')) })],
-      [t('map.fig.ai'), this.count(total('ai')), t('map.fig.ai_sub', { percent: all ? Math.round((total('ai') / all) * 100) : 0 })],
-      [
-        t(this.data!.monitor ? 'map.fig.blocked_monitor' : 'map.fig.blocked'),
-        this.count(total('blocked')),
-        t('map.fig.blocked_sub', { probes: this.count(total('probes')), impostors: this.count(total('impostors')) }),
-      ],
-    ];
-
-    return (
-      <div className="BouncerMap-figures">
-        {items.map(([label, value, sub]) => (
-          <div className="BouncerMap-figure">
-            <small>{label}</small>
-            <b>{value}</b>
-            <span>{sub}</span>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  insights() {
-    const best = (fn: (r: Row) => number, keep: (r: Row) => boolean = () => true) =>
-      this.rows.filter((r) => r.code !== '--' && keep(r) && fn(r) > 0).sort((a, b) => fn(b) - fn(a))[0];
-    const cards: [LensKey, string, Row | undefined, (r: Row) => Mithril.Children][] = [
-      [
-        'blocked',
-        this.data!.monitor ? 'blocked_monitor' : 'blocked',
-        best((r) => r.blocked),
-        (r) => t('map.cards.requests_text', { count: this.count(r.blocked) }),
-      ],
-      [
-        'share',
-        'share',
-        best(
-          (r) => r.bots / r.all,
-          (r) => r.all >= 500
-        ),
-        (r) => t('map.cards.share_text', { percent: Math.round((r.bots / r.all) * 100), count: this.count(r.all) }),
-      ],
-      ['ai', 'ai', best((r) => r.ai), (r) => t('map.cards.requests_text', { count: this.count(r.ai) })],
-      ['people', 'people', best((r) => r.people), (r) => t('map.cards.people_text', { count: this.count(r.people), members: this.count(r.members) })],
-      ['probes', 'probes', best((r) => r.probes), (r) => t('map.cards.probes_text', { count: this.count(r.probes) })],
-      ['impostors', 'impostors', best((r) => r.impostors), (r) => t('map.cards.impostors_text', { count: this.count(r.impostors) })],
-    ];
-
-    return (
-      <div className="BouncerMap-insights">
-        {cards.map(([lens, key, row, text]) =>
-          row ? (
-            <button type="button" className={'BouncerMap-insight BouncerMap-insight--' + lens} onclick={() => this.pick(row.code)}>
-              <i />
-              <span>
-                <small>{t('map.cards.' + key)}</small>
-                <b>{this.name(row.code)}</b>
-                <span>{text(row)}</span>
-              </span>
-            </button>
-          ) : null
-        )}
-      </div>
-    );
   }
 
   period(days: number) {
@@ -784,22 +491,5 @@ export default class MapTab extends Component {
     const dot = world!.dots.find((c) => c[0] === code);
 
     return dot ? dot[2] : null;
-  }
-
-  name(code: string): string {
-    if (code === '--') return extractText(t('map.unknown'));
-
-    try {
-      return this.names?.of(code) || code;
-    } catch {
-      return world?.countries.find((c) => c[0] === code)?.[1] || code;
-    }
-  }
-
-  /** Small counts read as "fewer than 3", so a country with one member doesn't point at that member. */
-  count(n: number): string {
-    if (n > 0 && n < 3) return extractText(t('map.fewer'));
-
-    return n >= 10000 ? (Math.round(n / 100) / 10).toLocaleString() + 'k' : Math.round(n).toLocaleString();
   }
 }

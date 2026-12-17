@@ -129,6 +129,30 @@ class Storage
         }
     }
 
+    /**
+     * Bytes from an open country file.
+     *
+     * @param resource $handle
+     */
+    public function read($handle, int $offset, int $length): string
+    {
+        fseek($handle, $offset);
+
+        return (string) fread($handle, $length);
+    }
+
+    /** @param resource $handle */
+    public function close($handle): void
+    {
+        fclose($handle);
+    }
+
+    /** @return array<string, mixed> the country outlines shipped with Bouncer, for the Map tab */
+    public function world(): array
+    {
+        return (array) json_decode((string) file_get_contents(__DIR__.'/../../resources/map/world.json'), true);
+    }
+
     /** @return resource|null the country file (or another one), opened for reading */
     public function open(?string $file = null)
     {

@@ -125,12 +125,19 @@ class VerifyController implements RequestHandlerInterface
         return $this->url->to('forum')->base().'/'.ltrim($return, '/');
     }
 
+    /**
+     * Cloudflare's verdict on the visitor's token. It has to happen while the
+     * visitor waits: the answer decides whether this very request gets its
+     * pass, so it can't go on a queue. Short timeouts keep a slow Cloudflare
+     * from holding the request; on failure the visitor simply sees the
+     * challenge again.
+     */
     protected function askTurnstile(string $secret, string $response, string $ip): bool
     {
         try {
             $answer = $this->http->post(self::TURNSTILE_VERIFY, [
-                'timeout' => 8,
-                'connect_timeout' => 4,
+                'timeout' => 5,
+                'connect_timeout' => 3,
                 'form_params' => ['secret' => $secret, 'response' => $response, 'remoteip' => $ip],
             ]);
         } catch (GuzzleException $e) {

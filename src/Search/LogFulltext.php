@@ -16,10 +16,11 @@ use Illuminate\Database\Eloquent\Builder;
  * filter[q]: the start of an address, bot or tool name, or user agent
  * ("203.0.113", "gpt", "python-requests", "mozilla/5.0 (x11").
  *
- * A prefix match, never a contains match, so the search never has to read
- * every row the way a leading wildcard does. The table is small by design
- * anyway ({@see Log}: one row per address and action per ten minutes, at
- * most 5,000 new rows a day, pruned daily), and only admins search it.
+ * A prefix match rather than a contains match. It still reads the rows it
+ * compares (case-insensitively, on every database), which is fine for this
+ * table: it is small by design ({@see Log}: one row per address and action
+ * per ten minutes, at most 5,000 new rows a day, pruned daily), and only
+ * admins search it.
  *
  * @extends AbstractFulltextFilter<DatabaseSearchState>
  */
