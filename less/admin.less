@@ -33,13 +33,13 @@
     td {
       padding: 6px 10px;
       border-bottom: 1px solid var(--control-bg);
-      text-align: left;
+      text-align: start;
       vertical-align: top;
     }
   }
 
   &-num {
-    text-align: right !important;
+    text-align: end !important;
     font-variant-numeric: tabular-nums;
   }
 
@@ -69,7 +69,7 @@
   }
 
   &-tag {
-    margin-left: 6px;
+    margin-inline-start: 6px;
     padding: 1px 6px;
     border-radius: 4px;
     background: var(--control-bg);
@@ -290,7 +290,7 @@
     border: 1px solid var(--control-bg);
     border-radius: var(--border-radius);
     background: var(--body-bg);
-    text-align: left;
+    text-align: start;
 
     i {
       grid-row: span 2;
@@ -400,7 +400,7 @@
 
   &-tools {
     position: absolute;
-    left: 8px;
+    inset-inline-start: 8px;
     bottom: 8px;
     display: flex;
     flex-wrap: wrap;
@@ -485,13 +485,18 @@
     border-radius: 4px;
     vertical-align: middle;
     background: linear-gradient(90deg, ~"color-mix(in oklab, var(--bm-lens) 14%, var(--body-bg))", var(--bm-lens));
+
+    // Right-to-left: low to high still runs in the reading direction.
+    &:dir(rtl) {
+      background: linear-gradient(270deg, ~"color-mix(in oklab, var(--bm-lens) 14%, var(--body-bg))", var(--bm-lens));
+    }
   }
 
   &-swatch {
     display: inline-block;
     width: 10px;
     height: 10px;
-    margin-right: 4px;
+    margin-inline-end: 4px;
     border-radius: 3px;
     vertical-align: -1px;
 
@@ -536,7 +541,7 @@
     border: 0;
     border-radius: var(--border-radius);
     background: none;
-    text-align: left;
+    text-align: start;
 
     &:hover {
       background: var(--control-bg);
@@ -622,7 +627,7 @@
 
     dd {
       margin: 0;
-      text-align: right;
+      text-align: end;
       font-variant-numeric: tabular-nums;
 
       small {
@@ -632,7 +637,7 @@
   }
 
   &-tag {
-    margin-left: 5px;
+    margin-inline-start: 5px;
     padding: 1px 5px;
     border-radius: 4px;
     background: var(--control-bg);
@@ -650,7 +655,7 @@
     color: var(--muted-color);
 
     span {
-      padding-right: 4px;
+      padding-inline-end: 4px;
     }
 
     i {
@@ -710,11 +715,12 @@
     grid-template-columns: 4px minmax(0, 1fr);
     gap: 10px;
     min-height: 44px;
-    padding: 10px 12px 10px 10px;
+    padding-block: 10px;
+    padding-inline: 10px 12px;
     border: 1px solid var(--control-bg);
     border-radius: var(--border-radius);
     background: var(--body-bg);
-    text-align: left;
+    text-align: start;
 
     > i {
       border-radius: 2px;
